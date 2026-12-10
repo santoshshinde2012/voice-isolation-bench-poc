@@ -1,0 +1,73 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "vibench"
+version = "0.1.0"
+description = "Reproducible, offline benchmark of voice isolation in front of speech-to-text and VAD."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.11,<3.12"
+authors = [{ name = "Santosh Shinde" }]
+# Exact pins live in requirements.lock (generated with `uv pip freeze`).
+dependencies = [
+  "numpy==1.26.4",
+  "scipy==1.17.1",
+  "soundfile==0.14.0",
+  "pandas==3.0.6",
+  "matplotlib==3.11.2",
+  "pyyaml==6.0.4",
+  "pydantic==2.14.4",
+  "jiwer==4.0.0",
+  "pystoi==0.4.1",
+  "requests==2.34.2",
+  "huggingface-hub==2.7.0",
+  "torch==2.2.2",
+  "torchaudio==2.2.2",
+  "faster-whisper==1.2.1",
+  "silero-vad==6.3",
+  "onnxruntime==1.32.0",
+  "noisereduce==3.0.3",
+  "pyrnnoise==0.4.6",
+  "deepfilternet==0.5.6",
+  "speechmos==0.0.1.1",
+  "whisper-normalizer==1.0.1",
+]
+
+[project.optional-dependencies]
+dev = ["pytest==9.1.1", "ruff==0.17.7", "mypy==2.4.1", "types-PyYAML==6.0.12.20261206", "types-requests==2.33.0.20261030", "pandas-stubs==3.1.0.261029"]
+
+[project.scripts]
+vibench = "vibench.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/vibench"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "N", "SIM", "RUF", "ANN", "PTH"]
+ignore = ["ANN401"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["ANN"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+mypy_path = "src"
+packages = ["vibench"]
+plugins = ["pydantic.mypy"]
+warn_unused_ignores = false
+
+[[tool.mypy.overrides]]
+module = ["torch", "torch.*", "scipy.*", "soundfile", "jiwer", "pystoi", "faster_whisper", "silero_vad", "noisereduce", "pyrnnoise", "pyrnnoise.*", "df", "df.*", "speechmos", "onnxruntime", "onnxruntime.*", "whisper_normalizer.*", "torchaudio", "huggingface_hub", "huggingface_hub.*", "matplotlib", "matplotlib.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

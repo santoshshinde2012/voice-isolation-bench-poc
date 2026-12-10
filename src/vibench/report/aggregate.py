@@ -1,0 +1,57 @@
+"""Pure aggregation of per-file results (no plotting, no I/O)."""
+
+from __future__ import annotations
+
+import pandas as pd
+
+ERR_COLS = ("substitutions", "deletions", "insertions")
+
+
+def corpus_wer(df: pd.DataFrame, by: list[str]) -> pd.DataFrame:
+    """Corpus-level WER: total errors divided by total reference words, per group."""
+    work = df.copy()
+    work["errors"] = work[list(ERR_COLS)].sum(axis=1)
+    grouped = work.groupby(by, sort=False)[["errors", "ref_words"]].sum().reset_index()
+    grouped["wer_pct"] = 100.0 * grouped["errors"] / grouped["ref_words"]
+    return grouped
+
+
+def bystander_rate(df: pd.DataFrame, by: list[str]) -> pd.DataFrame:
+    """Bystander words per minute of bystander-only (or noise-only) audio."""
+    work = df.dropna(subset=["bystander_seconds"])
+    grouped = work.groupby(by, sort=False)[["bystander_words", "bystander_seconds"]].sum()
+    grouped = grouped.reset_index()
+    grouped["words_per_min"] = 60.0 * grouped["bystander_words"] / grouped["bystander_seconds"]
+    return grouped
+
+
+def mean_of(df: pd.DataFrame, by: list[str], cols: list[str]) -> pd.DataFrame:
+    present = [c for c in cols if c in df.columns]
+    return df.groupby(by, sort=False)[present].mean().reset_index()
+
+
+def turn_summary(df: pd.DataFrame, by: list[str], prefix: str = "vad_") -> pd.DataFrame:
+    cols = {
+        k: f"{prefix}{k}"
+        for k in (
+            "false_triggers",
+            "false_barge_ins",
+            "non_target_s",
+            "target_s",
+            "missed_target_s",
+        )
+    }
+    work = df.dropna(subset=[cols["non_target_s"]])
+    grouped = work.groupby(by, sort=False)[list(cols.values())].sum().reset_index()
+    grouped["false_triggers_per_min"] = (
+        60.0 * grouped[cols["false_triggers"]] / grouped[cols["non_target_s"]]
+    )
+    grouped["false_barge_ins_per_min"] = (
+        60.0 * grouped[cols["false_barge_ins"]] / grouped[cols["non_target_s"]]
+    )
+    grouped["miss_pct"] = 100.0 * grouped[cols["missed_target_s"]] / grouped[cols["target_s"]]
+    delay_col = f"{prefix}turn_start_delay_s"
+    if delay_col in work.columns:
+        delays = work.groupby(by, sort=False)[delay_col].mean().reset_index(drop=True)
+        grouped["turn_start_delay_ms"] = 1000.0 * delays
+    return grouped

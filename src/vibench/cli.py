@@ -1,0 +1,126 @@
+"""Command line entry point: ``vibench {prepare,run,report,all,info}``."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import platform
+import random
+import sys
+from pathlib import Path
+
+import numpy as np
+
+from vibench import __version__
+from vibench.config import BenchConfig, load_config
+
+log = logging.getLogger("vibench")
+
+
+def seed_everything(seed: int) -> None:
+    random.seed(seed)
+    np.random.seed(seed)
+    try:
+        import torch
+
+        torch.manual_seed(seed)
+        torch.use_deterministic_algorithms(True, warn_only=True)
+    except ImportError:  # torch is optional for report-only use
+        pass
+
+
+def _run_info(cfg: BenchConfig) -> dict[str, object]:
+    from importlib.metadata import PackageNotFoundError, version
+
+    pkgs = {}
+    for name in (
+        "faster-whisper",
+        "ctranslate2",
+        "torch",
+        "deepfilternet",
+        "pyrnnoise",
+        "noisereduce",
+        "silero-vad",
+        "speechmos",
+        "jiwer",
+        "pystoi",
+    ):
+        try:
+            pkgs[name] = version(name)
+        except PackageNotFoundError:
+            pkgs[name] = "missing"
+    return {
+        "vibench": __version__,
+        "python": platform.python_version(),
+        "platform": platform.platform(),
+        "machine": platform.machine(),
+        "processor": platform.processor(),
+        "packages": pkgs,
+        "config": json.loads(cfg.model_dump_json()),
+    }
+
+
+def cmd_prepare(cfg: BenchConfig) -> None:
+    from vibench.factory import build_datasets, load_plugins
+
+    load_plugins()
+    for ds in build_datasets(cfg):
+        log.info("preparing", extra={"dataset": ds.name})
+        ds.prepare()
+
+
+def cmd_run(cfg: BenchConfig) -> None:
+    from vibench.factory import build_components, load_plugins
+    from vibench.pipeline import BenchmarkRunner
+
+    load_plugins()
+    out = cfg.paths.output_dir / "results"
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "run_info.json").write_text(json.dumps(_run_info(cfg), indent=1, default=str))
+    runner = BenchmarkRunner(cfg, build_components(cfg))
+    runner.run_main()
+    if cfg.order_test.enabled:
+        runner.run_order_test()
+    if cfg.near_silence.enabled:
+        runner.run_near_silence()
+
+
+def cmd_report(cfg: BenchConfig) -> None:
+    from vibench.report.build import build_report
+
+    build_report(cfg)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="vibench", description=__doc__)
+    parser.add_argument("command", choices=["prepare", "run", "report", "all", "info"])
+    parser.add_argument("--config", type=Path, default=Path("configs/default.yaml"))
+    parser.add_argument("--log-level", default="INFO")
+    args = parser.parse_args(argv)
+
+    from vibench.logging_setup import configure_logging
+
+    configure_logging(args.log_level)
+    try:
+        cfg = load_config(args.config)
+        seed_everything(cfg.seed)
+        if args.command == "info":
+            print(json.dumps(_run_info(cfg), indent=1, default=str))
+        if args.command in ("prepare", "all"):
+            cmd_prepare(cfg)
+        if args.command in ("run", "all"):
+            cmd_run(cfg)
+        if args.command in ("report", "all"):
+            cmd_report(cfg)
+    except KeyboardInterrupt:
+        log.warning("interrupted; rerun the same command to resume")
+        return 130
+    except Exception:
+        log.exception("command failed", extra={"command": args.command})
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,73 @@
+# Benchmark configuration. Every tunable value lives here, not in code.
+seed: 1234
+sample_rate: 16000
+
+paths:
+  data_dir: data
+  output_dir: outputs
+  model_cache_dir: .cache/models
+
+controlled:
+  enabled: true
+  n_utterances: 24          # LibriSpeech test-clean utterances (distinct speakers)
+  min_seconds: 4.0
+  max_seconds: 12.0
+  noise_snrs_db: [20, 10, 5, 0]
+  interferer_sirs_db: [10, 5, 0]   # second-speaker (bystander) cases
+  # MUSAN "background noise" recordings from Free Sound (public domain), via a HF mirror
+  noise_sources:
+    - name: ambient1
+      url: https://huggingface.co/datasets/FluidInference/musan/resolve/main/noise/free-sound/noise-free-sound-0840.wav
+    - name: ambient2
+      url: https://huggingface.co/datasets/FluidInference/musan/resolve/main/noise/free-sound/noise-free-sound-0234.wav
+    - name: ambient3
+      url: https://huggingface.co/datasets/FluidInference/musan/resolve/main/noise/free-sound/noise-free-sound-0064.wav
+  librispeech_rows_url: https://datasets-server.huggingface.co/rows
+  librispeech_dataset: openslr/librispeech_asr
+  sample_audio_count: 4     # short samples written to outputs/audio (our mixes only)
+
+krisp:
+  enabled: true
+  repo_id: Krisp-AI/VoiceIsolation-Benchmark-Dataset
+  processed_repo_id: Krisp-AI/VoiceIsolation-Benchmark-Dataset-Processed
+  scenarios: [work, call_center, phone_calls]
+  files_per_scenario: 20
+  reference_models: [vi_2_5_default]
+
+enhancers: [raw, rnnoise, deepfilternet, noisereduce, krisp_reference]
+
+transcriber:
+  name: faster_whisper
+  model_size: base.en
+  compute_type: int8
+  cpu_threads: 8
+  beam_size: 1
+  language: en
+
+metrics: [wer, bystander_words, dnsmos, stoi, si_sdr]
+
+vad:
+  name: silero
+  threshold: 0.35
+  min_silence_s: 0.2
+  min_speech_s: 0.1
+  speech_pad_s: 0.1
+
+barge_in:
+  min_interrupt_s: 0.3        # continuous speech needed before the bot yields the turn
+  boundary_tolerance_s: 0.3   # ignore events this close to a label boundary
+
+order_test:
+  enabled: true
+  files_per_scenario: 6
+  enhancers: [rnnoise, deepfilternet, noisereduce]
+
+near_silence:
+  enabled: true
+  synthetic_seconds: 10.0
+  low_noise_dbfs: [-60, -50]
+
+download:
+  retries: 5
+  backoff_s: 2.0
+  timeout_s: 120
