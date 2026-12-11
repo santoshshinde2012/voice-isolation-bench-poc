@@ -116,8 +116,14 @@ def _websockets_connect(
 ) -> WsConnection:
     from websockets.sync.client import connect
 
+    # legacy=True: we hold the connection object instead of using `with`, which websockets
+    # 17.1+ otherwise flags with a DeprecationWarning.
     conn: WsConnection = connect(
-        url, additional_headers=dict(headers), open_timeout=open_timeout, max_size=2**20
+        url,
+        additional_headers=dict(headers),
+        open_timeout=open_timeout,
+        max_size=2**20,
+        legacy=True,
     )
     return conn
 
@@ -245,8 +251,10 @@ class KrispApiEnhancer:
         post: HttpPost = _requests_post,
         connect: WsConnect = _websockets_connect,
         sleep: Callable[[float], None] = time.sleep,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._cfg = cfg
+        self._clock = clock
         self._tokens = KrispSessionTokens(api_key, cfg, post)
         self._connect = connect
         self._sleep = sleep
@@ -348,10 +356,15 @@ class KrispApiEnhancer:
 
         def _send() -> None:
             try:
-                for frame in frames:
+                # Absolute schedule: sleeping a fixed 30 ms per frame drifts to about 1.14x
+                # real time (send and sleep overhead add up), so aim at start + n frames.
+                start = self._clock()
+                for n, frame in enumerate(frames, start=1):
                     ws.send(frame)
                     if self._cfg.pace > 0:
-                        self._sleep(frame_s * self._cfg.pace)
+                        wait = start + n * frame_s * self._cfg.pace - self._clock()
+                        if wait > 0:
+                            self._sleep(wait)
             except BaseException as exc:  # surfaced in the caller thread
                 sender_error.append(exc)
             finally:

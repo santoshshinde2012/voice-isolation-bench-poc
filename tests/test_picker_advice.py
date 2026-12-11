@@ -102,3 +102,15 @@ def test_telephony_tie_is_not_reported_as_help() -> None:
     advice = build_advice(ranking(better, raw), INPUTS * 12, DiagnosticsConfig(), telephony=check)
     tel = next(a for a in advice if a.code == "telephony")
     assert tel.level == "ok" and tel.title == "Holds up on 8 kHz"
+
+
+def test_krisp_api_gets_a_network_latency_note() -> None:
+    api = summary("krisp", "isolate_then_vad")
+    api = dataclasses.replace(api, label="Krisp API (VIVA-tel)")
+    raw = summary("raw", "none")
+    advice = build_advice(ranking(api, raw), INPUTS * 12, DiagnosticsConfig())
+    note = next(a for a in advice if a.code == "krisp_network")
+    assert note.level == "info" and "network" in note.title
+    assert "krisp_network" not in codes(
+        build_advice(ranking(summary("dfn", "split"), raw), INPUTS * 12, DiagnosticsConfig())
+    )

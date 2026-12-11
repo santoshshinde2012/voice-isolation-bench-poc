@@ -135,6 +135,9 @@ def main(argv: list[str] | None = None) -> int:
     from vibench.logging_setup import configure_logging
 
     configure_logging(args.log_level)
+    from vibench.envfile import load_default_env
+
+    load_default_env()
     try:
         cfg = load_config(args.config)
         seed_everything(cfg.seed)

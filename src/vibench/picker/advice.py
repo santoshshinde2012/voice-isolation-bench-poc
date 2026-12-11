@@ -224,4 +224,19 @@ def build_advice(
                 "Differences of a few points may be noise; add more recordings to confirm.",
             )
         )
+    if any(
+        r.excluded_reason is None and r.summary.label.startswith("Krisp API")
+        for r in ranking.ranked
+    ):
+        out.append(
+            Advice(
+                ADVICE_INFO,
+                "krisp_network",
+                "Krisp API latency excludes the network",
+                "The estimated latency covers the 30 ms frame and the model only. Each frame "
+                "also travels to Krisp and back, and the measured RTF of a streaming API "
+                "includes real-time pacing. Measure the round trip from your own servers "
+                "before relying on a tight latency budget.",
+            )
+        )
     return tuple(out)

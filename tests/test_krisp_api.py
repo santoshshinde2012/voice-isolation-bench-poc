@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 
 from vibench.audio import AudioClip
+from vibench.enhancers import krisp_api
 from vibench.enhancers.krisp_api import (
     KrispApiEnhancer,
     KrispApiError,
@@ -217,3 +218,42 @@ def test_align_to_input_removes_constant_delay() -> None:
     late = np.concatenate([np.zeros(48, dtype=np.float32), ref[:-48]])
     fixed = align_to_input(late, ref, 160)
     assert np.allclose(fixed[:-48], ref[:-48])
+
+
+def test_pacing_follows_an_absolute_schedule_without_drift() -> None:
+    """Each frame is due at n x 30 ms from the start, even when sends take time."""
+    now = [0.0]
+    waits: list[float] = []
+
+    def sleep(seconds: float) -> None:
+        waits.append(seconds)
+        now[0] += seconds
+
+    class SlowWs:
+        def send(self, message: object) -> None:
+            now[0] += 0.005  # each send costs 5 ms
+
+        def recv(self, timeout: float | None = None) -> bytes:
+            raise TimeoutError
+
+        def close(self) -> None:
+            pass
+
+    enh = KrispApiEnhancer(KrispApiConfig(pace=1.0), API_KEY, sleep=sleep, clock=lambda: now[0])
+    with pytest.raises(KrispApiError):  # nothing comes back from this stub
+        enh._exchange(SlowWs(), [b"\0" * 960] * 10)
+    assert now[0] == pytest.approx(0.3)  # ten 30 ms frames end exactly on schedule
+
+
+def test_websocket_connect_opts_into_legacy_mode(monkeypatch: pytest.MonkeyPatch) -> None:
+    from websockets.sync import client
+
+    seen: dict[str, object] = {}
+
+    def fake_connect(url: str, **kwargs: object) -> object:
+        seen.update(kwargs)
+        return object()
+
+    monkeypatch.setattr(client, "connect", fake_connect)
+    krisp_api._websockets_connect("wss://example.invalid", headers={}, open_timeout=1.0)
+    assert seen["legacy"] is True

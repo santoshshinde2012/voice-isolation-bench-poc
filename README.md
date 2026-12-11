@@ -192,6 +192,19 @@ configurable peak factor. They are estimates, not quotes.
   API (session token from `POST /v2/sdk/tokens/session`, then the
   `wss://streaming.krisp.ai/voice-isolation` WebSocket with 30 ms PCM frames). The key is read
   from the environment only, never written to config or logs. API use is billed by Krisp.
+- **`.env` loading:** `vibench` reads a `.env` file from the working directory (then from the
+  project root) at startup, so `KRISP_API_KEY=...` there is enough for `vibench pick` and
+  `vibench app`. A variable already set in your shell always wins over `.env`; an empty one is
+  filled from the file. `.env` is git-ignored, and the loader logs only variable names, never
+  values.
+- **Live check (Dec 2026, from one location in India, about 23 s of audio):** token exchange
+  took 0.3 to 0.9 s, the WebSocket opened in about 1.1 s and sent `ready` about 0.25 s later.
+  Every frame came back (bytes in equal bytes out, no NaNs, no truncation). The model output
+  lags the input by about 15 ms, which the aligner removes. The median round trip per 30 ms
+  frame was about 250 ms (p95 about 340 ms), and the close handshake took about 1.3 s. The
+  picker's latency estimate covers the frame and model only, so measure the round trip from
+  your own servers before using a tight budget. The reported RTF of a streaming API includes
+  the real-time pacing, so it stays above 1.
 - Without a key, the Krisp option uses Krisp's published processed files (`vi_2_5_default`)
   for recordings that match the downloaded Krisp benchmark set, and shows
   "needs API key" for any other file.
@@ -202,6 +215,7 @@ configurable peak factor. They are estimates, not quotes.
 
 ```text
 src/vibench/picker_config.py          typed picker config (weights, latencies, Krisp API)
+src/vibench/envfile.py                zero-dependency .env loader (shell env wins)
 src/vibench/datasets/user_folder.py   a folder of recordings plus sidecars
 src/vibench/datasets/krisp_index.py   recognizes Krisp benchmark files by content hash
 src/vibench/enhancers/krisp_api.py    Krisp API enhancer (injected HTTP and WebSocket clients)
