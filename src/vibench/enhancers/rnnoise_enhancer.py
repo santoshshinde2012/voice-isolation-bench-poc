@@ -8,6 +8,10 @@ from vibench.audio import AudioClip, match_length, resample
 from vibench.enhancers.base import ENHANCERS
 
 _RNNOISE_SR = 48000
+# RNNoise output lags its input by a constant 20 ms (measured by cross-correlation against
+# the clean reference on all 168 controlled mixes). Remove it so the output stays aligned
+# with the input timeline used by the segment labels, the VAD simulator and SI-SDR/STOI.
+_DELAY_S = 0.020
 
 
 class RNNoiseEnhancer:
@@ -38,6 +42,8 @@ class RNNoiseEnhancer:
             else np.zeros(0, dtype=np.float32)
         )
         low = resample(out, _RNNOISE_SR, clip.sample_rate)
+        delay = round(_DELAY_S * clip.sample_rate)
+        low = np.concatenate([low[delay:], np.zeros(delay, dtype=np.float32)])
         return clip.with_samples(match_length(low, len(clip.samples)))
 
 

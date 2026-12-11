@@ -43,3 +43,11 @@ def test_turn_summary_rates():
     assert float(out.false_barge_ins_per_min.iloc[0]) == pytest.approx(1.0)
     assert float(out.miss_pct.iloc[0]) == pytest.approx(5.0)
     assert float(out.turn_start_delay_ms.iloc[0]) == pytest.approx(300.0)
+
+
+def test_noise_condition_group_regex() -> None:
+    import pandas as pd
+
+    s = pd.Series(["noise_ambient1_snr20", "noise_ambient3_snr0", "voice_sir5", "work"])
+    grouped = s.str.replace(r"^noise_[a-z0-9]+_", "", regex=True).tolist()
+    assert grouped == ["snr20", "snr0", "voice_sir5", "work"]

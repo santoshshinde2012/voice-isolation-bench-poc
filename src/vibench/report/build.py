@@ -84,7 +84,7 @@ def build_report(cfg: BenchConfig) -> Path:
     chart_dir = cfg.paths.output_dir / "charts"
     charts.setup_style(cfg.paths.model_cache_dir / "fonts", cfg.download)
     main = pd.read_csv(res / "main.csv")
-    main["condition_group"] = main["condition"].str.replace(r"noise_[a-z]+_", "", regex=True)
+    main["condition_group"] = main["condition"].str.replace(r"^noise_[a-z0-9]+_", "", regex=True)
     ctrl = main[main["dataset"] == "controlled"]
     krisp = main[main["dataset"] == "krisp"]
     summary_dir = cfg.paths.output_dir / "summary"

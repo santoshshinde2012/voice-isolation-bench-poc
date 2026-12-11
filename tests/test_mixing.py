@@ -54,3 +54,27 @@ def test_noise_at_dbfs_is_deterministic_and_calibrated():
     b = noise_at_dbfs(16000, -50.0, np.random.default_rng(1))
     np.testing.assert_array_equal(a, b)
     assert 20 * np.log10(rms(a)) == pytest.approx(-50.0, abs=1e-3)
+
+
+def test_rnnoise_output_is_aligned_with_input() -> None:
+    pytest = __import__("pytest")
+    pytest.importorskip("pyrnnoise")
+    import numpy as np
+    from scipy.signal import correlate
+
+    from vibench.audio import AudioClip
+    from vibench.enhancers.rnnoise_enhancer import RNNoiseEnhancer
+
+    rng = np.random.default_rng(0)
+    sr = 16000
+    t = np.arange(sr * 3) / sr
+    speech = (0.3 * np.sin(2 * np.pi * 180 * t) * (np.sin(2 * np.pi * 3 * t) > 0)).astype(
+        np.float32
+    )
+    speech += 0.01 * rng.standard_normal(len(t)).astype(np.float32)
+    out = RNNoiseEnhancer().enhance(AudioClip("t", speech, sr)).samples
+    n = min(len(speech), len(out))
+    cc = correlate(out[:n], speech[:n], mode="full", method="fft")
+    lag = int(np.argmax(np.abs(cc))) - (n - 1)
+    assert len(out) == len(speech)
+    assert abs(lag) <= 80, f"lag {lag} samples"

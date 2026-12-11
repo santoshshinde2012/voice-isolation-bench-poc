@@ -1,0 +1,49 @@
+input,enhancer,vad_filter,words,text
+digital_silence,raw,False,1,you
+digital_silence,raw,True,0,
+digital_silence,deepfilternet,False,1,you
+digital_silence,deepfilternet,True,0,
+digital_silence,noisereduce,False,0,
+digital_silence,noisereduce,True,0,
+white_noise_-60dBFS,raw,False,0,
+white_noise_-60dBFS,raw,True,0,
+white_noise_-60dBFS,deepfilternet,False,1,You
+white_noise_-60dBFS,deepfilternet,True,0,
+white_noise_-60dBFS,noisereduce,False,0,
+white_noise_-60dBFS,noisereduce,True,0,
+white_noise_-50dBFS,raw,False,0,
+white_noise_-50dBFS,raw,True,0,
+white_noise_-50dBFS,deepfilternet,False,1,you
+white_noise_-50dBFS,deepfilternet,True,0,
+white_noise_-50dBFS,noisereduce,False,0,
+white_noise_-50dBFS,noisereduce,True,0,
+noise_only_ambient1,raw,False,1,You
+noise_only_ambient1,raw,True,0,
+noise_only_ambient1,deepfilternet,False,0,
+noise_only_ambient1,deepfilternet,True,0,
+noise_only_ambient1,noisereduce,False,0,
+noise_only_ambient1,noisereduce,True,0,
+noise_only_ambient2,raw,False,1,You
+noise_only_ambient2,raw,True,0,
+noise_only_ambient2,deepfilternet,False,0,
+noise_only_ambient2,deepfilternet,True,0,
+noise_only_ambient2,noisereduce,False,0,
+noise_only_ambient2,noisereduce,True,0,
+noise_only_ambient3,raw,False,0,
+noise_only_ambient3,raw,True,0,
+noise_only_ambient3,deepfilternet,False,2,Okay. Okay.
+noise_only_ambient3,deepfilternet,True,2,Okay. Okay.
+noise_only_ambient3,noisereduce,False,0,
+noise_only_ambient3,noisereduce,True,0,
+digital_silence,rnnoise,False,1,you
+digital_silence,rnnoise,True,0,
+white_noise_-60dBFS,rnnoise,False,0,
+white_noise_-60dBFS,rnnoise,True,0,
+white_noise_-50dBFS,rnnoise,False,0,
+white_noise_-50dBFS,rnnoise,True,0,
+noise_only_ambient1,rnnoise,False,3,Okay. Okay. Okay.
+noise_only_ambient1,rnnoise,True,0,
+noise_only_ambient2,rnnoise,False,1,.
+noise_only_ambient2,rnnoise,True,0,
+noise_only_ambient3,rnnoise,False,3,Okay. Okay. Okay.
+noise_only_ambient3,rnnoise,True,0,

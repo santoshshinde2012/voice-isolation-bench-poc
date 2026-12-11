@@ -116,3 +116,54 @@ Then add `"vibench.enhancers.my_enhancer"` to `PLUGIN_MODULES` in `factory.py` a
 `my_enhancer` to `enhancers:` in the config. Metrics (`METRICS`), datasets (`DATASETS`),
 transcribers (`TRANSCRIBERS`) and VADs (`VADS`) work the same way. No core code changes.
 
+
+## Results summary
+
+Run on an Apple M1 Pro (macOS 27.2.1) with faster-whisper `base.en` (CPU, int8, beam 1).
+Full tables, charts and limits are in `outputs/report.md`, `outputs/summary/` and `outputs/charts/`.
+This is a small subset (24 utterances per controlled condition, 20 Krisp recordings per scenario,
+18 recordings in the order test), so differences of a point or two of WER may be noise.
+
+**Controlled mixes, corpus WER (%)**
+
+| Condition | Raw | RNNoise | DeepFilterNet3 | noisereduce |
+|---|---|---|---|---|
+| Noise 20 dB | 4.9 | 6.0 | 5.8 | 7.5 |
+| Noise 10 dB | 5.3 | 7.8 | 6.7 | 11.1 |
+| Noise 5 dB | 6.7 | 12.9 | 8.4 | 14.0 |
+| Noise 0 dB | 16.6 | 25.1 | 20.6 | 27.9 |
+| Second speaker 10 dB | 10.0 | 35.0 | 14.2 | 20.0 |
+| Second speaker 5 dB | 24.8 | 69.8 | 58.5 | 38.1 |
+| Second speaker 0 dB | 82.9 | 92.2 | 91.8 | 84.9 |
+
+Raw audio had the lowest WER in every controlled condition. The suppressors did improve how the
+audio measures and sounds at low SNR: at noise 0 dB, DeepFilterNet3 raised STOI from 0.775 to 0.869
+and DNSMOS OVRL from 1.55 to 3.04. With a second speaker, every suppressor made WER worse.
+
+**Krisp real recordings, corpus WER (%)**
+
+| Scenario | Raw | RNNoise | DeepFilterNet3 | noisereduce | Krisp VI 2.5 (published output) |
+|---|---|---|---|---|---|
+| Work | 40.8 | 29.4 | 27.0 | 56.3 | 12.4 |
+| Call center | 23.9 | 20.2 | 22.0 | 23.6 | 15.4 |
+| Phone calls | 7.9 | 27.6 | 17.8 | 12.3 | 11.7 |
+| All | 24.8 | 24.8 | 22.4 | 30.3 | 13.6 |
+
+On Work and Call center, isolation helped: every voice isolation option except noisereduce lowered
+WER, and Krisp's published output was best. Bystander words per minute on Work fell from 54.3 (raw)
+to 19.6 (RNNoise), 24.6 (DeepFilterNet3) and 0.3 (Krisp). On Phone calls, raw had the lowest WER
+(7.9%), and RNNoise raised it to 27.6%.
+
+**Speed:** median real-time factor noisereduce 0.0066, DeepFilterNet3 0.0638, RNNoise 0.0733.
+
+**Order test (18 recordings):** running the VAD on isolated audio ("isolate, then VAD") instead of
+raw audio ("VAD, then isolate") cut false triggers per minute from 12.03 to 6.50 (DeepFilterNet3)
+and 7.32 (RNNoise), and false barge-ins per minute from 3.58 to 1.79 and 1.46. The cost was more
+missed target speech (5.9% to 7.9% and 12.4%) and a longer turn-start delay (85 ms to 134 ms and
+144 ms). WER changed little. For noisereduce, isolating before the VAD did not reduce false
+triggers (12.52 per minute).
+
+**Whisper on near-silence (10 s clips with no speech):** without Whisper's VAD filter, it wrote
+invented words on some clips, for example "you" on digital silence (raw, RNNoise, DeepFilterNet3)
+and "Okay." on ambient-noise clips (RNNoise, DeepFilterNet3). With the VAD filter on, every clip
+gave 0 words except one: DeepFilterNet3 on ambient noise 3 still gave "Okay. Okay."
