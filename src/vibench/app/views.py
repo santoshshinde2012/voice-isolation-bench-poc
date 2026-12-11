@@ -6,7 +6,10 @@ from __future__ import annotations
 import html
 from typing import Any
 
+from vibench.picker import architecture as arch
+from vibench.picker import enterprise_report as er
 from vibench.picker.diff import Token, legend_html, to_html
+from vibench.picker.enterprise import REQUIREMENTS
 from vibench.picker.service import SavedRun
 
 MAX_PLAYERS = 6
@@ -82,11 +85,30 @@ CSS = """
 .vip-finding.vip-l-ok {border-left-color: #17b26a;}
 .vip-finding.vip-l-info {border-left-color: #2e90fa;}
 .vip-diff {line-height: 1.9; font-size: .92rem;}
+.vip-bad {background: #fef3f2; color: #b42318; border: 1px solid #fecdca;}
+.vip-table {border-collapse: collapse; width: 100%; font-size: .85rem; margin: 6px 0 12px 0;}
+.vip-table th {text-align: left; color: #475467; font-weight: 600; border-bottom: 1px solid #eaecf0;
+  padding: 6px 8px; background: #f9fafb;}
+.vip-table td {border-bottom: 1px solid #f2f4f7; padding: 6px 8px; vertical-align: top;}
+.vip-score td, .vip-score th {text-align: center;}
+.vip-score td:first-child, .vip-score th:first-child {text-align: left;}
+.vip-flow {display: flex; flex-wrap: wrap; align-items: stretch; gap: 6px; margin: 8px 0 14px 0;}
+.vip-stage {border: 1px solid #c7d7fe; background: #eef4ff; border-radius: 10px;
+  padding: 8px 12px; min-width: 130px;}
+.vip-stage b {display: block; color: #3538cd; font-size: .86rem;}
+.vip-stage span {font-size: .76rem; color: #475467;}
+.vip-arrow {align-self: center; color: #98a2b3; font-size: 1.2rem;}
 .vip-empty {color: #667085; padding: 28px; text-align: center; border: 1px dashed #d0d5dd;
   border-radius: 14px;}
 """
 
 LEVEL_CLASS = {"warn": "vip-warn", "info": "vip-info", "ok": "vip-ok"}
+PILL_CLASS = {
+    "pass": "vip-ok",
+    "conditional": "vip-warn",
+    "fail": "vip-bad",
+    "not measured": "vip-info",
+}
 
 
 def _e(text: object) -> str:
@@ -277,14 +299,17 @@ def player_specs(run: SavedRun | None, stem: str | None) -> list[tuple[str | Non
     return specs
 
 
-def form_values(run: SavedRun) -> tuple[float, str, bool, float]:
-    """Budget, scenario, telephony and monthly hours of a saved run (the reload fix)."""
+def form_values(run: SavedRun) -> tuple[float, str, bool, float, list[str], str]:
+    """Budget, scenario, telephony, monthly hours, compliance and network of a saved run."""
     meta = run.meta
+    ent = meta.get("enterprise") or {}
     return (
         run.budget_ms,
         str(meta.get("scenario", "any")),
         bool(meta.get("telephony_check", False)),
         float(meta.get("monthly_hours") or 0.0),
+        list(ent.get("requirements", [])),
+        str(ent.get("network", "")),
     )
 
 
@@ -292,3 +317,99 @@ EMPTY_CARD = (
     '<div class="vip-empty"><b>No run yet.</b><br>Pick a sample on the left for a one-click '
     "evaluation, or upload a few of your own recordings and press <b>Run picker</b>.</div>"
 )
+
+
+# ------------------------------------------------------------- architecture (no code) --
+def architecture_html(run: SavedRun) -> str:
+    plan = run.meta.get("plan")
+    if not plan:
+        return '<div class="vip-empty">No pipeline plan for this run.</div>'
+    stages = "".join(
+        f'<div class="vip-stage"><b>{_e(stage)}</b><span>{_e(inp)}</span></div>'
+        + ('<div class="vip-arrow">&rarr;</div>' if i < len(arch.flow(plan)) - 1 else "")
+        for i, (stage, inp) in enumerate(arch.flow(plan))
+    )
+    rows = "".join(
+        f"<tr><td>{_e(k)}</td><td><b>{_e(v)}</b></td></tr>" for k, v in arch.settings(plan)
+    )
+    notes = "".join(f"<li>{_e(n)}</li>" for n in plan.get("notes", []))
+    files = [p.name for p in run.downloads() if p.suffix in (".yaml", ".json", ".py")]
+    artifacts = (
+        "<p class='vip-sub'>Engineer-ready configuration files (Pipecat, LiveKit, YAML, JSON) "
+        f"are in the Downloads tab: {_e(', '.join(files))}.</p>"
+        if files
+        else ""
+    )
+    return (
+        '<div class="vip-eyebrow">Audio routing, caller to agent</div>'
+        f'<div class="vip-flow">{stages}</div>'
+        f'<table class="vip-table"><tr><th>Setting</th><th>Value</th></tr>{rows}</table>'
+        + (f"<h4>Why these settings</h4><ul>{notes}</ul>" if notes else "")
+        + artifacts
+    )
+
+
+# --------------------------------------------------------------- enterprise readiness --
+def _pill(status: str, title: str = "") -> str:
+    cls = PILL_CLASS.get(status, "vip-info")
+    return f'<span class="vip-badge {cls}" title="{_e(title)}">{_e(er.status_text(status))}</span>'
+
+
+def _html_table(rows: list[dict[str, str]], columns: list[tuple[str, str]]) -> str:
+    head = "".join(f"<th>{_e(t)}</th>" for _, t in columns)
+    body = "".join(
+        "<tr>" + "".join(f"<td>{_e(r.get(k, ''))}</td>" for k, _ in columns) + "</tr>" for r in rows
+    )
+    return f'<table class="vip-table"><tr>{head}</tr>{body}</table>'
+
+
+def enterprise_card_html(run: SavedRun) -> str:
+    d = run.meta.get("enterprise")
+    if not d:
+        return ""
+    reqs = ", ".join(REQUIREMENTS[r].label for r in d.get("requirements", [])) or "none"
+    head = "".join(f"<th>{_e(x)}</th>" for x in ("Deployment", *er.SCORE_DIMS, "Overall"))
+    body = ""
+    for c in d.get("scorecards", []):
+        cells = "".join(
+            f"<td>{_pill(c['dims'][dim]['status'], c['dims'][dim]['note'])}</td>"
+            for dim in er.SCORE_DIMS
+        )
+        star = " &#9733;" if c["deployment"] == d.get("recommended") else ""
+        body += (
+            f"<tr><td><b>{_e(c['label'])}</b>{star}</td>{cells}<td>{_pill(c['overall'])}</td></tr>"
+        )
+    return (
+        '<div class="vip-card" style="margin-top:10px">'
+        '<div class="vip-eyebrow">Enterprise readiness</div>'
+        f'<div class="vip-title" style="font-size:1.1rem">{_e(d.get("recommendation", ""))}</div>'
+        f'<div class="vip-sub">Compliance: {_e(reqs)} &middot; Network: '
+        f"{_e(d.get('network_label', ''))}. Hover a badge for the reason.</div>"
+        f'<table class="vip-table vip-score"><tr>{head}</tr>{body}</table></div>'
+    )
+
+
+def enterprise_detail_html(run: SavedRun) -> str:
+    d = run.meta.get("enterprise")
+    if not d:
+        return '<div class="vip-empty">No enterprise assessment for this run.</div>'
+    assumptions = "".join(f"<li>{_e(a)}</li>" for a in d.get("assumptions", []))
+    sources = "".join(
+        f'<li><a href="{_e(s)}" target="_blank">{_e(s)}</a></li>' for s in d.get("sources", [])
+    )
+    return (
+        "<h4>Latency budget (isolation stage, p95)</h4>"
+        + _html_table(er.latency_rows(d), er.LATENCY_COLUMNS)
+        + "<h4>Capacity and unit economics (estimate)</h4>"
+        + _html_table(er.capacity_rows(d), er.CAPACITY_COLUMNS)
+        + "<h4>Compliance and data residency gate</h4>"
+        + _html_table(er.compliance_rows(d), er.compliance_columns(d))
+        + f"<details><summary>Assumptions and sources</summary><ul>{assumptions}</ul>"
+        f"<ul>{sources}</ul></details>"
+    )
+
+
+def enterprise_chart_path(run: SavedRun) -> str | None:
+    name = run.meta.get("enterprise_chart")
+    path = run.folder / name if name else None
+    return str(path) if path and path.exists() else None

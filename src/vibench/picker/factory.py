@@ -11,8 +11,10 @@ from vibench.agent.vad import VADS
 from vibench.config import BenchConfig
 from vibench.datasets.krisp_index import KrispLocalIndex
 from vibench.datasets.user_folder import UserFolderDataset
-from vibench.enhancers.base import ENHANCERS
+from vibench.enhancers.base import ENHANCERS, Enhancer
 from vibench.enhancers.cache import EnhancedAudioCache
+from vibench.enhancers.replay import CacheOnlyEnhancer
+from vibench.enhancers.resilient import ResilienceSettings, ResilientEnhancer
 from vibench.metrics.base import METRICS
 from vibench.metrics.text import WhisperEnglishNormalizer
 from vibench.picker.demo import DemoBuilder
@@ -23,6 +25,8 @@ from vibench.picker.telephony import G711Telephony
 from vibench.transcribe.base import TRANSCRIBERS
 
 log = logging.getLogger(__name__)
+
+OFFLINE_ENV = "VIBENCH_KRISP_OFFLINE"
 
 OPTION_LABELS = {
     "raw": "Raw (no isolation)",
@@ -37,6 +41,32 @@ def needs_key_reason(env_name: str) -> str:
         f"needs an API key in {env_name}; Krisp's published outputs cover only Krisp "
         "benchmark files"
     )
+
+
+def offline(env: Mapping[str, str]) -> bool:
+    """``VIBENCH_KRISP_OFFLINE=1``: reuse saved Krisp API outputs only, never call the API."""
+    return env.get(OFFLINE_ENV, "").strip().lower() in ("1", "true", "yes")
+
+
+def _krisp_api(cfg: BenchConfig, key: str, env: Mapping[str, str]) -> Enhancer:
+    if offline(env):
+        log.info("krisp api offline: saved outputs only", extra={"env": OFFLINE_ENV})
+        return CacheOnlyEnhancer("krisp_api", cfg.picker.cache_dir)
+    return ENHANCERS.create("krisp_api", cfg=cfg.picker.krisp_api, api_key=key)
+
+
+def _resilient(cfg: BenchConfig, primary: Enhancer) -> Enhancer:
+    """Wrap the paid option in the circuit breaker and fallback chain when enabled."""
+    rc = cfg.picker.resilience
+    if not rc.enabled:
+        return primary
+    fallbacks = [ENHANCERS.create(name) for name in rc.fallbacks]
+    settings = ResilienceSettings(
+        rc.timeout_ms, rc.failure_threshold, rc.reset_after_s, rc.timeout_rtf
+    )
+    wrapped = ResilientEnhancer([primary, *fallbacks], settings)
+    wrapped.name = primary.name  # results stay under the option's own cache folder
+    return wrapped
 
 
 def build_options(cfg: BenchConfig, env: Mapping[str, str]) -> list[OptionSpec]:
@@ -55,7 +85,7 @@ def build_options(cfg: BenchConfig, env: Mapping[str, str]) -> list[OptionSpec]:
                 OptionSpec(
                     "krisp",
                     f"Krisp API ({pc.krisp_api.model})",
-                    ENHANCERS.create("krisp_api", cfg=pc.krisp_api, api_key=key),
+                    _resilient(cfg, _krisp_api(cfg, key, env)),
                     "krisp_api",
                 )
             )

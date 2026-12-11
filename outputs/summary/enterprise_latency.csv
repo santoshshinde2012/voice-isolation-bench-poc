@@ -1,0 +1,7 @@
+label,algorithmic_ms,compute_p95_ms,network_p95_ms,total_p50_ms,total_p95_ms,share,verdict
+"Krisp Voice Isolation API (cloud), measured from this machine to streaming.krisp.ai",45,0.0,286,297,331,"110% of 300 ms, 66% of 500 ms",Fail
+Krisp VIVA SDK (on-prem server),20,0.0,0,20,20,"7% of 300 ms, 4% of 500 ms",Pass
+DeepFilterNet3 (self-hosted),40,2.1,0,41,42,"14% of 300 ms, 8% of 500 ms",Pass
+RNNoise (self-hosted),20,1.9,0,21,22,"7% of 300 ms, 4% of 500 ms",Pass
+"Krisp Voice Isolation API (cloud), agent hosted in a US region",45,0.0,45,65,90,"30% of 300 ms, 18% of 500 ms",Conditional
+"Krisp Voice Isolation API (cloud), agent hosted in India, API in the US",45,0.0,300,275,345,"115% of 300 ms, 69% of 500 ms",Fail

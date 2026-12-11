@@ -10,7 +10,7 @@ SCENARIO ?= any
 CAFFEINATE := $(shell command -v caffeinate >/dev/null 2>&1 && echo caffeinate -i)
 
 .DEFAULT_GOAL := help
-.PHONY: help setup lint format typecheck test test-e2e check data bench report all app pick clean
+.PHONY: help setup lint format typecheck test test-e2e check data bench enterprise report all app pick clean
 
 help:           ## list targets
 	@grep -E '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -46,10 +46,13 @@ data:           ## download and build datasets (resumable)
 bench:          ## run the benchmark (resumable; live Krisp API only when KRISP_API_KEY is set)
 	$(CAFFEINATE) $(PY) -m vibench run --config $(CONFIG)
 
+enterprise:     ## network probe, 8 kHz narrowband check, failover drill (no paid API time)
+	$(CAFFEINATE) $(PY) -m vibench enterprise --config $(CONFIG)
+
 report:         ## summaries, charts, audio samples and outputs/report.md
 	$(PY) -m vibench report --config $(CONFIG)
 
-all: data bench report   ## data, benchmark and report in one go
+all: data bench enterprise report   ## data, benchmark, enterprise checks and report
 
 app:            ## start the picker web app on http://127.0.0.1:$(PORT)
 	$(PY) -m vibench app --config $(CONFIG) --port $(PORT)

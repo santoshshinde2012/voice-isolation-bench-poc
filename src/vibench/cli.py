@@ -1,4 +1,4 @@
-"""Command line entry point: ``vibench {prepare,run,report,all,info,pick,app}``."""
+"""Command line entry point: ``vibench {prepare,run,enterprise,report,all,info,pick,app}``."""
 
 from __future__ import annotations
 
@@ -89,6 +89,14 @@ def cmd_run(cfg: BenchConfig) -> None:
         runner.run_near_silence()
 
 
+def cmd_enterprise(cfg: BenchConfig) -> None:
+    """Network probe, 8 kHz narrowband check and failover drill (no paid API time)."""
+    from vibench.enterprise_checks import run_enterprise_checks
+
+    for path in run_enterprise_checks(cfg):
+        log.info("enterprise check written", extra={"path": str(path)})
+
+
 def cmd_report(cfg: BenchConfig) -> None:
     from vibench.report.build import build_report
 
@@ -98,7 +106,7 @@ def cmd_report(cfg: BenchConfig) -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="vibench", description=__doc__)
     parser.add_argument(
-        "command", choices=["prepare", "run", "report", "all", "info", "pick", "app"]
+        "command", choices=["prepare", "run", "enterprise", "report", "all", "info", "pick", "app"]
     )
     parser.add_argument("--config", type=Path, default=Path("configs/default.yaml"))
     parser.add_argument("--log-level", default="INFO")
@@ -126,6 +134,18 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="pick: write the recommended pipeline config (.yaml, .json or .py)",
     )
+    pick.add_argument(
+        "--compliance",
+        nargs="*",
+        default=[],
+        choices=["hipaa", "pci_dss", "gdpr_eu_residency", "zero_egress", "soc2"],
+        help="pick: enterprise compliance requirements for the deployment gate",
+    )
+    pick.add_argument(
+        "--network",
+        default="",
+        help="pick: network profile for cloud APIs (us_hosted, india_to_us, measured)",
+    )
     pick.add_argument("--host", default=None, help="app: bind address (default from config)")
     pick.add_argument("--port", type=int, default=None, help="app: port (default from config)")
     args = parser.parse_args(argv)
@@ -149,6 +169,8 @@ def main(argv: list[str] | None = None) -> int:
             cmd_prepare(cfg)
         if args.command in ("run", "all"):
             cmd_run(cfg)
+        if args.command in ("enterprise", "all"):
+            cmd_enterprise(cfg)
         if args.command in ("report", "all"):
             cmd_report(cfg)
         if args.command in ("pick", "app"):
@@ -165,6 +187,8 @@ def main(argv: list[str] | None = None) -> int:
                     telephony_check=args.telephony_check,
                     monthly_hours=args.monthly_hours,
                     export_config=args.export_config,
+                    compliance=args.compliance,
+                    network=args.network,
                 )
             return picker_cli.cmd_app(
                 service, args.host or cfg.picker.app_host, args.port or cfg.picker.app_port

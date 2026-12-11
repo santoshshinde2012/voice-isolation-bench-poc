@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
-from typing import Any, NoReturn, cast
+from typing import Any, NoReturn
 
 from vibench.app.views import (
     COST_COLUMNS,
@@ -18,9 +18,13 @@ from vibench.app.views import (
     SWEEP_COLUMNS,
     TABLE_COLUMNS,
     TOP_COLUMNS,
+    architecture_html,
     cost_markdown,
     cost_rows,
     diff_html,
+    enterprise_card_html,
+    enterprise_chart_path,
+    enterprise_detail_html,
     findings_html,
     form_values,
     player_specs,
@@ -32,7 +36,7 @@ from vibench.app.views import (
     winner_html,
 )
 from vibench.datasets.user_folder import InputError
-from vibench.picker.exporters import EXPORTERS
+from vibench.picker.enterprise import REQUIREMENTS
 from vibench.picker.service import (
     PickerService,
     SavedRun,
@@ -53,7 +57,8 @@ def build_app(service: PickerService) -> Any:
             '<div class="vip-header"><h1>Voice isolation picker</h1><p>Find the isolation '
             "option and pipeline placement that work on <i>your</i> audio. Every option is "
             "scored on transcription, barge-ins, bystander speech, short turns, silence "
-            "hallucinations and latency, with an optional 8 kHz phone check.</p></div>"
+            "hallucinations and latency, with an optional 8 kHz phone check, then checked against "
+            "enterprise latency budgets, scale and cost, and compliance needs.</p></div>"
         )
         with gr.Row(equal_height=False):
             with gr.Column(scale=1, min_width=330):
@@ -79,6 +84,17 @@ def build_app(service: PickerService) -> Any:
                         value=service.cfg.picker.monthly_hours,
                         precision=0,
                     )
+                ent_cfg = service.cfg.picker.enterprise
+                compliance = gr.CheckboxGroup(
+                    choices=[(r.label, r.name) for r in REQUIREMENTS.values()],
+                    value=[],
+                    label="Enterprise compliance requirements",
+                )
+                network = gr.Dropdown(
+                    choices=[(n.label, k) for k, n in ent_cfg.networks.items()],
+                    value=ent_cfg.default_network,
+                    label="Where your agent runs (cloud API round trip)",
+                )
                 with gr.Accordion("Reference transcripts (optional)", open=False):
                     pasted = gr.Textbox(
                         label="One per line: file.wav: text",
@@ -91,6 +107,7 @@ def build_app(service: PickerService) -> Any:
                     open_btn = gr.Button("Open", size="sm")
             with gr.Column(scale=3):
                 card = gr.HTML(EMPTY_CARD)
+                ent_card = gr.HTML()
                 chart = gr.Image(
                     label="Trade-offs (lower left is better)",
                     type="filepath",
@@ -133,22 +150,16 @@ def build_app(service: PickerService) -> Any:
                         cost = gr.Dataframe(
                             headers=[t for _, t in COST_COLUMNS], interactive=False, wrap=True
                         )
-                    with gr.Tab("Integration"):
-                        gr.Markdown(
-                            "Copy-ready config for the recommendation. The Pipecat and LiveKit "
-                            "files route each stream the way the winning placement did (for "
-                            "the split path: isolated audio to the VAD, raw audio to the STT)."
+                    with gr.Tab("Enterprise readiness"):
+                        ent_chart = gr.Image(
+                            label="Latency budget of the isolation stage (p95)",
+                            type="filepath",
+                            interactive=False,
+                            buttons=["fullscreen"],
                         )
-                        codes = []
-                        with gr.Tabs():
-                            for exporter in EXPORTERS.values():
-                                with gr.Tab(exporter.title):
-                                    codes.append(
-                                        gr.Code(
-                                            label=exporter.filename,
-                                            language=cast(Any, exporter.language),
-                                        )
-                                    )
+                        ent_detail = gr.HTML()
+                    with gr.Tab("Architecture"):
+                        arch = gr.HTML()
                     with gr.Tab("Full table"):
                         table = gr.Dataframe(
                             headers=[t for _, t in TABLE_COLUMNS], interactive=False, wrap=True
@@ -161,6 +172,7 @@ def build_app(service: PickerService) -> Any:
         outputs = [
             run_id,
             card,
+            ent_card,
             chart,
             top,
             findings,
@@ -171,7 +183,9 @@ def build_app(service: PickerService) -> Any:
             sweep,
             cost_md,
             cost,
-            *codes,
+            ent_chart,
+            ent_detail,
+            arch,
             table,
             downloads,
             saved,
@@ -179,6 +193,8 @@ def build_app(service: PickerService) -> Any:
             scenario,
             telephony,
             hours,
+            compliance,
+            network,
             *players,
         ]
 
@@ -192,10 +208,11 @@ def build_app(service: PickerService) -> Any:
             stems = list(run.meta.get("audio", {}))
             first = stems[0] if stems else None
             chart_path = run.chart_path
-            b, sc, tel, hrs = form_values(run)
+            b, sc, tel, hrs, reqs, net = form_values(run)
             return [
                 run.meta["run_id"],
                 winner_html(run),
+                enterprise_card_html(run),
                 str(chart_path) if chart_path and chart_path.exists() else None,
                 top_rows(run),
                 findings_html(run),
@@ -206,7 +223,9 @@ def build_app(service: PickerService) -> Any:
                 sweep_rows(run),
                 cost_markdown(run),
                 cost_rows(run),
-                *(run.exports.get(name, "") for name in EXPORTERS),
+                enterprise_chart_path(run),
+                enterprise_detail_html(run),
+                architecture_html(run),
                 table_rows(run),
                 [str(p) for p in run.downloads()],
                 gr.update(choices=service.list_runs(), value=run.meta["run_id"]),
@@ -214,6 +233,8 @@ def build_app(service: PickerService) -> Any:
                 sc,
                 tel,
                 hrs,
+                reqs,
+                net or service.cfg.picker.enterprise.default_network,
                 *_players(run, first),
             ]
 
@@ -230,6 +251,8 @@ def build_app(service: PickerService) -> Any:
             scenario_name: str,
             telephony_on: bool,
             monthly_hours: float | None,
+            reqs: list[str] | None,
+            net: str | None,
             progress: gr.Progress = gr.Progress(),  # noqa: B008 (Gradio injects this)
         ) -> list[Any]:
             if not upload:
@@ -240,6 +263,8 @@ def build_app(service: PickerService) -> Any:
                     scenario_name,
                     telephony_on,
                     float(monthly_hours) if monthly_hours else None,
+                    reqs or [],
+                    net or "",
                 )
                 run = service.pick_uploads(
                     [Path(f) for f in upload],
@@ -286,6 +311,7 @@ def build_app(service: PickerService) -> Any:
             return [
                 "",
                 EMPTY_CARD,
+                "",
                 None,
                 [],
                 "",
@@ -296,6 +322,7 @@ def build_app(service: PickerService) -> Any:
                 [],
                 "",
                 [],
+                None,
                 "",
                 "",
                 [],
@@ -305,13 +332,19 @@ def build_app(service: PickerService) -> Any:
                 "any",
                 False,
                 service.cfg.picker.monthly_hours,
+                [],
+                service.cfg.picker.enterprise.default_network,
                 *_players(None, None),
             ]
 
         # Gradio injects the request by annotation; with postponed annotations it needs the class.
         on_load.__annotations__["request"] = gr.Request
 
-        run_btn.click(on_run, [files, pasted, budget, scenario, telephony, hours], outputs)
+        run_btn.click(
+            on_run,
+            [files, pasted, budget, scenario, telephony, hours, compliance, network],
+            outputs,
+        )
         for name, btn in preset_buttons:
             btn.click(make_preset_handler(name), None, outputs)
         open_btn.click(on_open, [saved], outputs)

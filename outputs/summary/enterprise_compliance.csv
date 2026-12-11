@@ -1,0 +1,5 @@
+label,hipaa,pci_dss,gdpr_eu_residency,zero_egress,soc2
+Krisp Voice Isolation API (cloud),Conditional: audio leaves your network; sign a BAA (Enterprise plan),Conditional: vendor joins PCI scope; get its attestation in contract,Fail: processed in US (Krisp cloud); no in-region option documented,Fail: streams call audio to a cloud endpoint,Pass: vendor SOC 2 Type II report in its Trust Center
+Krisp VIVA SDK (on-prem server),Pass: audio stays in your environment,Pass: spoken card data never leaves your PCI scope,Pass: processed in your premises,"Conditional: no audio egress, but license verification uses the network",Pass: vendor SOC 2 Type II report in its Trust Center
+DeepFilterNet3 (self-hosted),Pass: audio stays in your environment,Pass: spoken card data never leaves your PCI scope,Pass: processed in your premises,Pass: runs fully offline,Pass: covered by your own controls (no vendor)
+RNNoise (self-hosted),Pass: audio stays in your environment,Pass: spoken card data never leaves your PCI scope,Pass: processed in your premises,Pass: runs fully offline,Pass: covered by your own controls (no vendor)

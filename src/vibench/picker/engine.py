@@ -28,6 +28,12 @@ from vibench.picker import diagnostics as diag
 from vibench.picker.advice import build_advice
 from vibench.picker.cost import estimate_costs
 from vibench.picker.diff import Token, counts, word_diff
+from vibench.picker.enterprise import (
+    EnterpriseAssessment,
+    assess,
+    quality_from_ranking,
+    rtf_from_rows,
+)
 from vibench.picker.explain import explain
 from vibench.picker.models import (
     ADVICE_WARN,
@@ -83,6 +89,10 @@ class PickRequest:
     scenario: str = "any"
     telephony_check: bool = False
     monthly_hours: float = 0.0
+    #: Enterprise compliance requirements (see ``vibench.picker.enterprise.REQUIREMENTS``).
+    compliance: tuple[str, ...] = ()
+    #: Network profile for cloud APIs ("" = the configured default).
+    network: str = ""
 
 
 @dataclass(frozen=True)
@@ -113,6 +123,7 @@ class PickRun:
     plan: PipelinePlan | None = None
     #: file stem -> comparisons (raw, recommended, runner-up) against the reference
     diffs: dict[str, list[DiffView]] = field(default_factory=dict)
+    enterprise: EnterpriseAssessment | None = None
 
     @property
     def scenario(self) -> str:
@@ -521,6 +532,14 @@ class PickerEngine:
             ),
             plan=plan,
             diffs=self._diffs(main, ranking),
+            enterprise=assess(
+                self.cfg.enterprise,
+                rtf_from_rows(main.rows),
+                quality_from_ranking(ranking),
+                requirements=request.compliance,
+                network=request.network or None,
+                peak_factor=self.cfg.cost.peak_factor,
+            ),
         )
 
 

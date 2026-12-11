@@ -17,6 +17,7 @@ from vibench.config import BenchConfig
 from vibench.datasets.base import Dataset
 from vibench.datasets.user_folder import AUDIO_SUFFIXES, InputError
 from vibench.picker.engine import PickerEngine, PickRequest, Progress
+from vibench.picker.enterprise import REQUIREMENTS
 from vibench.picker.exporters import EXPORTERS, exporter_for
 from vibench.picker.report import write_run
 from vibench.picker_config import SCENARIOS, DemoPreset
@@ -47,17 +48,26 @@ def make_request(
     scenario: str = "any",
     telephony_check: bool = False,
     monthly_hours: float | None = None,
+    compliance: Sequence[str] = (),
+    network: str = "",
 ) -> PickRequest:
     """Validate user input into a :class:`PickRequest` (0 or less means 'not set')."""
     if scenario not in SCENARIOS:
         raise InputError(f"scenario must be one of {SCENARIOS}")
     if monthly_hours is not None and monthly_hours < 0:
         raise InputError("monthly hours cannot be negative")
+    unknown = sorted(set(compliance) - set(REQUIREMENTS))
+    if unknown:
+        raise InputError(
+            f"unknown compliance requirements {unknown}; known: {sorted(REQUIREMENTS)}"
+        )
     return PickRequest(
         budget_ms=budget_ms if budget_ms and budget_ms > 0 else None,
         scenario=scenario,
         telephony_check=bool(telephony_check),
         monthly_hours=float(monthly_hours or 0.0),
+        compliance=tuple(dict.fromkeys(compliance)),
+        network=network or "",
     )
 
 
@@ -100,8 +110,12 @@ class SavedRun:
             "telephony_summary.csv",
             "vad_sweep.csv",
             "costs.csv",
+            "enterprise_latency.csv",
+            "enterprise_capacity.csv",
+            "enterprise_compliance.csv",
             *(e.filename for e in EXPORTERS.values()),
             "tradeoff.png",
+            "enterprise.png",
         )
         return [self.folder / n for n in names if (self.folder / n).exists()]
 

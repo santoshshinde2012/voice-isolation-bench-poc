@@ -10,12 +10,14 @@ from pathlib import Path
 from typing import Any
 
 from vibench.audio import save_audio
-from vibench.picker import snippets
+from vibench.picker import architecture, snippets
+from vibench.picker import enterprise_report as er
 from vibench.picker.charts import tradeoff_chart
 from vibench.picker.diff import LEGEND, to_markdown
 from vibench.picker.engine import PickRun
 from vibench.picker.exporters import EXPORTERS, render_all
 from vibench.picker.models import PLACEMENT_LABELS, CostRow, RankedConfig, Ranking
+from vibench.report.enterprise_charts import latency_budget_chart
 
 SUMMARY_COLUMNS = (
     "rank",
@@ -191,7 +193,9 @@ def _write_csv(
             writer.writerow({k: row.get(k, "") for k in columns})
 
 
-def render_markdown(run: PickRun, chart: str | None = None) -> str:
+def render_markdown(
+    run: PickRun, chart: str | None = None, enterprise_chart: str | None = None
+) -> str:
     rec = run.recommendation
     req = run.request
     budget = f"{req.budget_ms:.0f} ms" if req.budget_ms is not None else "none"
@@ -228,7 +232,7 @@ def render_markdown(run: PickRun, chart: str | None = None) -> str:
         "",
         f"Scored metrics and weights: {weights}.",
         "",
-        "Placements: " + "; ".join(f"`{k}` = {v}" for k, v in PLACEMENT_LABELS.items()) + ".",
+        "Placements: " + "; ".join(f"{k} = {v}" for k, v in PLACEMENT_LABELS.items()) + ".",
         "",
     ]
     if run.telephony is not None:
@@ -276,24 +280,11 @@ def render_markdown(run: PickRun, chart: str | None = None) -> str:
         lines += _md_table(cost_rows(run.costs), COST_COLUMNS)
         lines.append("")
     if run.plan is not None:
-        lines += [
-            "## Pipeline config",
-            "",
-            "```yaml",
-            snippets.to_yaml(run.plan).rstrip(),
-            "```",
-            "",
-            "```python",
-            snippets.python_snippet(run.plan).rstrip(),
-            "```",
-            "",
-            "Ready-to-drop framework code (same settings): "
-            + ", ".join(
-                f"`{e.filename}`" for e in EXPORTERS.values() if e.name in ("pipecat", "livekit")
-            )
-            + ".",
-            "",
-        ]
+        lines += architecture.markdown(
+            snippets.plan_dict(run.plan), [e.filename for e in EXPORTERS.values()]
+        )
+    if run.enterprise is not None:
+        lines += er.markdown(er.to_dict(run.enterprise), "##", enterprise_chart)
     if run.diffs:
         legend = ", ".join(f"{k}: {v}" for k, v in LEGEND.items())
         lines += [
@@ -305,7 +296,7 @@ def render_markdown(run: PickRun, chart: str | None = None) -> str:
         for stem, views in run.diffs.items():
             lines += [f"### {stem}", ""]
             for v in views:
-                lines += [f"- {v.label} `{v.config_id}`: {to_markdown(v.tokens)}"]
+                lines += [f"- {v.label} ({v.config_id}): {to_markdown(v.tokens)}"]
             lines.append("")
     lines += ["## Inputs", ""]
     lines += _md_table(
@@ -365,8 +356,28 @@ def write_run(run: PickRun, out_dir: Path) -> Path:
     exports = render_all(run.plan) if run.plan is not None else {}
     for name, text in exports.items():
         (folder / EXPORTERS[name].filename).write_text(text, encoding="utf-8")
+    enterprise = er.to_dict(run.enterprise) if run.enterprise is not None else None
+    ent_chart = None
+    if enterprise is not None:
+        ent_chart = latency_budget_chart(enterprise, folder / "enterprise.png")
+        _write_csv(
+            folder / "enterprise_latency.csv",
+            [k for k, _ in er.LATENCY_COLUMNS],
+            er.latency_rows(enterprise),
+        )
+        _write_csv(
+            folder / "enterprise_capacity.csv",
+            [k for k, _ in er.CAPACITY_COLUMNS],
+            er.capacity_rows(enterprise),
+        )
+        _write_csv(
+            folder / "enterprise_compliance.csv",
+            [k for k, _ in er.compliance_columns(enterprise)],
+            er.compliance_rows(enterprise),
+        )
     (folder / "report.md").write_text(
-        render_markdown(run, chart.name if chart else None), encoding="utf-8"
+        render_markdown(run, chart.name if chart else None, ent_chart.name if ent_chart else None),
+        encoding="utf-8",
     )
     audio_index: dict[str, dict[str, str]] = {}
     for stem, by_option in run.audio.items():
@@ -405,6 +416,8 @@ def write_run(run: PickRun, out_dir: Path) -> Path:
         "costs": cost_rows(run.costs),
         "plan": snippets.plan_dict(run.plan) if run.plan else None,
         "exports": exports,
+        "enterprise": enterprise,
+        "enterprise_chart": ent_chart.name if ent_chart else None,
         "diffs": {
             stem: [
                 {

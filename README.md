@@ -175,7 +175,8 @@ register(FunctionExporter("myframework", "My framework", "my_agent.py", "python"
 ```
 
 `my_render(plan)` returns the file text. The run folder, the Downloads list,
-`--export-config my_agent.py` and a new tab in the app's Integration panel appear on their own.
+and `--export-config my_agent.py` pick it up on their own. The file is offered as a download;
+the app and the reports never show source code.
 
 
 ## Voice isolation picker
@@ -204,8 +205,9 @@ transcriber and metric plugins.
    over the latency budget (algorithmic delay plus RTF x 20 ms chunk) are left out with the
    reason shown. Weights, presets per scenario and latencies are in `configs/default.yaml`.
 5. Explains the result in plain words, plays raw, winner and runner-up side by side with a
-   transcript diff, and writes `report.md`, `tradeoff.png`, CSVs, a pipeline config and the
-   processed audio to
+   transcript diff, adds an enterprise readiness scorecard and a plain-language architecture
+   summary, and writes `report.md`, `tradeoff.png`, `enterprise.png`, CSVs, downloadable
+   pipeline files and the processed audio to
    `outputs/picker/runs/<run id>/` (kept out of git).
 
 **Use it**
@@ -231,7 +233,8 @@ Each check maps to a failure that voice-agent builders report often in public is
 | VAD threshold sweep | Re-runs the turn simulation over thresholds 0.2 to 0.7 for each stream and flags when the configured threshold needs retuning. |
 | Placement | Explains split path, isolate then VAD, VAD then isolate, or bypass, and why. |
 | Cost at scale (`--monthly-hours`) | Estimates CPU cores from the measured real-time factor and compares API list prices. These are estimates, not quotes. |
-| Integration config (`--export-config`) | Writes copy-ready files for the recommended setup: YAML, JSON, a plain Python sketch, a **Pipecat** processor and a **LiveKit Agents** worker. The Pipecat and LiveKit files wire the winning placement for real, including the split path (isolated audio to the VAD, raw audio to the STT). |
+| Enterprise readiness (`--compliance`, `--network`) | Scores quality, latency budget, capacity and cost, compliance, reliability and integration as pass, conditional, fail or not measured, with the reason for each. See below. |
+| Integration files (`--export-config`) | Writes downloadable files for the recommended setup: YAML, JSON, a plain Python sketch, a **Pipecat** processor and a **LiveKit Agents** worker. The Pipecat and LiveKit files wire the winning placement for real, including the split path (isolated audio to the VAD, raw audio to the STT). |
 | Transcript diff | Plays raw, winner and runner-up side by side and marks missing, wrong, bystander and hallucinated words. |
 
 Demo presets in the app: **Mixed demo**, **Krisp only** and **Telephony check (8 kHz)**. The telephony preset builds short synthetic calls from local LibriSpeech files on first use. Nothing in `data/` is committed.
@@ -261,6 +264,31 @@ livekit-agents 1.9 with test audio:
 
 `--monthly-hours` and the cost table use list prices from `configs/default.yaml` and a
 configurable peak factor. They are estimates, not quotes.
+
+**Enterprise readiness, capacity and resilience**
+
+- *Latency budget.* For each option and deployment (on-prem SDK or cloud API) the analyzer adds
+  frame time, model lookahead, measured compute (p50 and p95 RTF x frame) and network round trip,
+  and checks the total against 300 ms and 500 ms voice-to-voice budgets. Network profiles are
+  labelled planning assumptions under `picker.enterprise` (defaults in `picker_config.py`, override
+  them in the YAML); `vibench enterprise` also measures
+  the TCP round trip from your machine to the Krisp endpoint and adds it as the `measured`
+  profile.
+- *Capacity and unit economics.* Streams per core from the measured RTF at a target
+  utilization, cores needed and monthly cost at 100k and 1M minutes per month, next to API list
+  prices. Every price is a labelled assumption; SDK prices show as "Enterprise quote".
+- *Compliance gate.* HIPAA, PCI DSS, GDPR / EU residency, zero egress (air-gapped) and SOC 2 rules
+  per deployment, each with its reason. Pick them with `--compliance hipaa,pci_dss` in the CLI
+  or the checkboxes in the app.
+- *Resilience.* `ResilientEnhancer` wraps any enhancer with a timeout, a circuit breaker
+  (closed, open, half-open) and a fallback chain (primary, local, raw), and records calls,
+  fallbacks, timeouts, circuit opens and p95 latency. Turn it on with `picker.resilience.enabled`.
+- *8 kHz narrowband check and failover drill.* `make enterprise` (or `vibench enterprise`) runs
+  the narrowband check on local audio with cached Krisp output only, a failover drill that
+  injects outages and slow calls into a replay of cached Krisp output, and the network probe.
+  `make report` turns them into tables and charts in `outputs/report.md`.
+- `VIBENCH_KRISP_OFFLINE=1` makes the Krisp option replay cached output only, so a demo or test
+  never calls the paid API.
 
 **Krisp**
 

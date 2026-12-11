@@ -14,10 +14,20 @@ from vibench.picker.service import PickerService, SavedRun, make_request
 LEVEL_MARK = {"warn": "!", "info": "i", "ok": "+"}
 
 
+def with_measured_network(cfg: BenchConfig) -> BenchConfig:
+    """Add the round trip probed by ``vibench enterprise`` as the "measured" network profile."""
+    from vibench import netprobe
+
+    measured = netprobe.load_profile(cfg.paths.output_dir / "results" / "network_rtt.json")
+    if measured is not None:
+        cfg.picker.enterprise.networks[netprobe.MEASURED] = measured
+    return cfg
+
+
 def make_service(cfg: BenchConfig) -> PickerService:
     from vibench.picker import factory
 
-    return factory.build_service(cfg)
+    return factory.build_service(with_measured_network(cfg))
 
 
 def _load_transcripts(path: Path | None) -> dict[str, str]:
@@ -68,6 +78,12 @@ def print_run(run: SavedRun, out: TextIO) -> None:
             if c["usd_per_month"]:
                 parts.append(f"${c['usd_per_month']}/month")
             out.write(f"  {c['name']}: {', '.join(parts) or 'n/a'}  ({c['note']})\n")
+    ent = meta.get("enterprise")
+    if ent:
+        out.write(f"\nEnterprise readiness: {ent['recommendation']}\n")
+        for c in ent.get("scorecards", []):
+            dims = ", ".join(f"{k} {v['status']}" for k, v in c["dims"].items())
+            out.write(f"  {c['label']}: {c['overall']} ({dims})\n")
     out.write(f"\nReport: {run.report_path}\n")
 
 
@@ -82,6 +98,8 @@ def cmd_pick(
     telephony_check: bool = False,
     monthly_hours: float | None = None,
     export_config: Path | None = None,
+    compliance: list[str] | None = None,
+    network: str = "",
 ) -> int:
     if export_config is not None and export_config.suffix.lower() not in (
         ".yaml",
@@ -91,7 +109,9 @@ def cmd_pick(
     ):
         raise InputError("--export-config must end in .yaml, .yml, .json or .py")
     out = out if out is not None else sys.stdout
-    request = make_request(budget_ms, scenario, telephony_check, monthly_hours)
+    request = make_request(
+        budget_ms, scenario, telephony_check, monthly_hours, compliance or [], network
+    )
     run = service.pick_folder(input_dir, request, transcripts=_load_transcripts(transcripts))
     print_run(run, out)
     if export_config is not None:

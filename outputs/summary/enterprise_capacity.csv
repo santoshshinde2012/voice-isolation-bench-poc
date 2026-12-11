@@ -1,0 +1,9 @@
+label,rtf_p50,streams_per_core,minutes,peak_streams,cores,usd_per_month,basis
+Krisp Voice Isolation API (cloud),n/a,n/a,"100,000",7,n/a,300,list price $0.18/audio h; no CPU on your side
+Krisp Voice Isolation API (cloud),n/a,n/a,"1,000,000",68,n/a,"2,000","list price $0.12/audio h, $400 monthly minimum; no CPU on your side"
+Krisp VIVA SDK (on-prem server),n/a,n/a,"100,000",7,n/a,n/a,"Enterprise plan, committed pricing agreed with Krisp"
+Krisp VIVA SDK (on-prem server),n/a,n/a,"1,000,000",68,n/a,n/a,"Enterprise plan, committed pricing agreed with Krisp"
+DeepFilterNet3 (self-hosted),0.0638,11,"100,000",7,0.6,20,measured RTF; vCPU at $32.6/month
+DeepFilterNet3 (self-hosted),0.0638,11,"1,000,000",68,6.2,204,measured RTF; vCPU at $32.6/month
+RNNoise (self-hosted),0.0733,10,"100,000",7,0.7,23,measured RTF; vCPU at $32.6/month
+RNNoise (self-hosted),0.0733,10,"1,000,000",68,7.2,234,measured RTF; vCPU at $32.6/month

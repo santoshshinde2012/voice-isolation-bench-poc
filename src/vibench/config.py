@@ -107,6 +107,43 @@ class NearSilenceConfig(BaseModel):
     low_noise_dbfs: list[float] = Field(default_factory=lambda: [-60.0, -50.0])
 
 
+class NarrowbandCheckConfig(BaseModel):
+    """8 kHz G.711 stress check on real wideband recordings (see ``vibench.narrowband``)."""
+
+    enabled: bool = True
+    files_per_scenario: int = Field(default=6, ge=1)
+    #: Wideband scenarios only: the phone-call recordings are narrowband already.
+    scenarios: list[str] = Field(default_factory=lambda: ["work", "call_center"])
+    enhancers: list[str] = Field(
+        default_factory=lambda: ["raw", "rnnoise", "deepfilternet", "noisereduce", "krisp_api"]
+    )
+    #: Enhancers read from the saved benchmark outputs only (never called).
+    cache_only: list[str] = Field(default_factory=lambda: ["krisp_api"])
+
+
+class ResilienceDrillConfig(BaseModel):
+    """Failover drill through the circuit breaker (see ``vibench.resilience_drill``)."""
+
+    enabled: bool = True
+    files_per_scenario: int = Field(default=1, ge=1)
+    primary: str = "krisp_api"
+    fallback: str = "rnnoise"
+    frame_ms: float = Field(default=200.0, gt=0.0)
+    context_ms: float = Field(default=500.0, ge=0.0)
+    timeout_ms: float = Field(default=200.0, gt=0.0)
+    failure_threshold: int = Field(default=3, ge=1)
+    reset_after_s: float = Field(default=3.0, ge=0.0)
+    outages: list[tuple[float, float]] = Field(default_factory=lambda: [(0.35, 0.6)])
+    slow_every: int = Field(default=40, ge=0)
+    slow_ms: float = Field(default=450.0, ge=0.0)
+
+
+class EnterpriseChecksConfig(BaseModel):
+    narrowband: NarrowbandCheckConfig = Field(default_factory=NarrowbandCheckConfig)
+    resilience: ResilienceDrillConfig = Field(default_factory=ResilienceDrillConfig)
+    probe_network: bool = True
+
+
 class DownloadConfig(BaseModel):
     retries: int = Field(default=5, ge=1)
     backoff_s: float = 2.0
@@ -127,6 +164,7 @@ class BenchConfig(BaseModel):
     order_test: OrderTestConfig = Field(default_factory=OrderTestConfig)
     streaming_check: StreamingCheckConfig = Field(default_factory=StreamingCheckConfig)
     near_silence: NearSilenceConfig = Field(default_factory=NearSilenceConfig)
+    enterprise_checks: EnterpriseChecksConfig = Field(default_factory=EnterpriseChecksConfig)
     download: DownloadConfig = Field(default_factory=DownloadConfig)
     picker: PickerConfig = Field(default_factory=PickerConfig)
 

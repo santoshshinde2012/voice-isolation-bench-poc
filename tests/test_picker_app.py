@@ -90,9 +90,9 @@ def saved(tmp_path: Path, **meta_over: object) -> SavedRun:
 
 def test_form_values_restore_saved_budget(tmp_path: Path) -> None:
     run = saved(tmp_path)
-    assert ui.form_values(run) == (100.0, "phone", True, 500.0)
+    assert ui.form_values(run) == (100.0, "phone", True, 500.0, [], "")
     none = saved(tmp_path, budget_ms=None, monthly_hours=None, telephony_check=None)
-    assert ui.form_values(none) == (0.0, "phone", False, 0.0)
+    assert ui.form_values(none) == (0.0, "phone", False, 0.0, [], "")
 
 
 def test_winner_card_shows_numbers_raw_comparison_and_badges(tmp_path: Path) -> None:

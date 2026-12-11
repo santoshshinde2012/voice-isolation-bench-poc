@@ -228,6 +228,171 @@ class DemoDataConfig(BaseModel):
     seed: int = 7
 
 
+class NetworkProfile(BaseModel):
+    """Round-trip time from the agent's media server to a cloud isolation endpoint."""
+
+    label: str
+    rtt_p50_ms: float = Field(ge=0.0)
+    rtt_p95_ms: float = Field(ge=0.0)
+    basis: str
+
+
+def _default_networks() -> dict[str, NetworkProfile]:
+    # The Krisp API runs in the US region only (see docs/realtime-api-overview on
+    # developers-docs.krisp.ai).
+    # These are configurable planning inputs; ``vibench enterprise`` replaces "measured" with
+    # TCP connect times probed from this machine to streaming.krisp.ai (no audio, no auth).
+    return {
+        "us_hosted": NetworkProfile(
+            label="Agent hosted in a US region",
+            rtt_p50_ms=20.0,
+            rtt_p95_ms=45.0,
+            basis="planning assumption for an in-region US data center",
+        ),
+        "india_to_us": NetworkProfile(
+            label="Agent hosted in India, API in the US",
+            rtt_p50_ms=230.0,
+            rtt_p95_ms=300.0,
+            basis="planning assumption; replace with your own measurement",
+        ),
+    }
+
+
+class DeploymentProfile(BaseModel):
+    """One way to deploy an isolation option. Facts carry the public page they come from."""
+
+    label: str
+    #: Picker option / benchmark enhancer whose measured quality this deployment uses.
+    option: str
+    kind: str  # cloud_api | on_prem_sdk | local_oss | none
+    #: Algorithmic latency (frame + model look-ahead), ms.
+    algorithmic_ms: float = Field(ge=0.0)
+    #: Benchmark enhancer whose CPU real-time factor applies (None: not measurable here).
+    rtf_source: str | None = None
+    audio_egress: bool = False
+    processing_region: str = "your premises"
+    license_network: bool = False
+    baa_available: bool = False
+    vendor_pci_attested: bool = False
+    vendor_soc2: bool = False
+    usd_per_audio_hour: float | None = None
+    #: Optional second list price (for example a monthly plan with a minimum spend).
+    alt_usd_per_audio_hour: float | None = None
+    alt_plan_minimum_usd: float = 0.0
+    price_note: str = ""
+    integration: str = ""
+    native_integration: bool = False
+    sources: list[str] = Field(default_factory=list)
+
+    @field_validator("kind")
+    @classmethod
+    def _kind(cls, value: str) -> str:
+        if value not in ("cloud_api", "on_prem_sdk", "local_oss", "none"):
+            raise ValueError("kind must be cloud_api, on_prem_sdk, local_oss or none")
+        return value
+
+
+KRISP_DOCS = "https://developers-docs.krisp.ai/docs/sdk-or-api"
+KRISP_SECURITY = "https://krisp.ai/security/"
+KRISP_PRICING = "https://krisp.ai/pricing/"
+
+
+def _default_deployments() -> dict[str, DeploymentProfile]:
+    return {
+        "krisp_cloud_api": DeploymentProfile(
+            label="Krisp Voice Isolation API (cloud)",
+            option="krisp",
+            kind="cloud_api",
+            algorithmic_ms=45.0,
+            audio_egress=True,
+            processing_region="US (Krisp cloud)",
+            baa_available=True,
+            vendor_pci_attested=True,
+            vendor_soc2=True,
+            usd_per_audio_hour=0.18,
+            alt_usd_per_audio_hour=0.12,
+            alt_plan_minimum_usd=400.0,
+            price_note="Starter $0.18 per audio hour; Growth $0.12 with $400 monthly minimum",
+            integration="WebSocket API; any language",
+            native_integration=True,
+            sources=[
+                KRISP_DOCS,
+                "https://developers-docs.krisp.ai/docs/realtime-api-overview",
+                KRISP_PRICING,
+                KRISP_SECURITY,
+            ],
+        ),
+        "krisp_viva_sdk": DeploymentProfile(
+            label="Krisp VIVA SDK (on-prem server)",
+            option="krisp",
+            kind="on_prem_sdk",
+            algorithmic_ms=20.0,
+            license_network=True,
+            vendor_soc2=True,
+            vendor_pci_attested=True,
+            baa_available=True,
+            price_note="Enterprise plan, committed pricing agreed with Krisp",
+            integration="Pipecat KrispVivaFilter, LiveKit Krisp plugin, C/C++/Python/Node/Go/Rust",
+            native_integration=True,
+            sources=[
+                "https://developers-docs.krisp.ai/docs/voice-isolation",
+                "https://developers-docs.krisp.ai/docs/security",
+                KRISP_PRICING,
+            ],
+        ),
+        "deepfilternet_local": DeploymentProfile(
+            label="DeepFilterNet3 (self-hosted)",
+            option="deepfilternet",
+            kind="local_oss",
+            algorithmic_ms=40.0,
+            rtf_source="deepfilternet",
+            integration="custom frame filter with warm-up context",
+        ),
+        "rnnoise_local": DeploymentProfile(
+            label="RNNoise (self-hosted)",
+            option="rnnoise",
+            kind="local_oss",
+            algorithmic_ms=20.0,
+            rtf_source="rnnoise",
+            integration="custom frame filter with warm-up context",
+        ),
+    }
+
+
+class EnterpriseConfig(BaseModel):
+    """Inputs of the enterprise readiness analysis. Every price and network number is a
+    labelled input (verified list price or planning assumption), never a vendor quote."""
+
+    budgets_ms: list[float] = Field(default_factory=lambda: [300.0, 500.0])
+    #: Share of the voice-to-voice budget the isolation stage may use before it is flagged.
+    stage_share_warn: float = Field(default=0.15, gt=0.0, le=1.0)
+    stage_share_fail: float = Field(default=0.3, gt=0.0, le=1.0)
+    frame_ms: float = Field(default=20.0, gt=0.0)
+    target_utilization: float = Field(default=0.7, gt=0.0, le=1.0)
+    volumes_minutes: list[float] = Field(default_factory=lambda: [100_000.0, 1_000_000.0])
+    #: Planning assumption: one general-purpose vCPU for a month, on demand (configurable).
+    vcpu_usd_per_month: float = Field(default=32.6, ge=0.0)
+    vcpu_price_basis: str = "assumption: about $0.0446 per vCPU hour on demand x 730 h"
+    default_network: str = "us_hosted"
+    networks: dict[str, NetworkProfile] = Field(default_factory=_default_networks)
+    deployments: dict[str, DeploymentProfile] = Field(default_factory=_default_deployments)
+    rtt_probe_host: str = "streaming.krisp.ai"
+    rtt_probe_samples: int = Field(default=15, ge=3, le=100)
+
+
+class ResilienceConfig(BaseModel):
+    """Circuit breaker and fallback chain around the picker's paid isolation option."""
+
+    enabled: bool = False
+    timeout_ms: float = Field(default=2000.0, gt=0.0)
+    #: Extra timeout per second of audio: the picker sends whole files at real-time pace.
+    timeout_rtf: float = Field(default=1.5, ge=0.0)
+    failure_threshold: int = Field(default=3, ge=1)
+    reset_after_s: float = Field(default=5.0, ge=0.0)
+    #: Local enhancers tried after the primary, in order; raw passthrough is always last.
+    fallbacks: list[str] = Field(default_factory=lambda: ["deepfilternet"])
+
+
 class PickerConfig(BaseModel):
     options: list[str] = Field(
         default_factory=lambda: ["raw", "rnnoise", "deepfilternet", "noisereduce", "krisp"]
@@ -254,6 +419,8 @@ class PickerConfig(BaseModel):
     diagnostics: DiagnosticsConfig = Field(default_factory=DiagnosticsConfig)
     demo_presets: dict[str, DemoPreset] = Field(default_factory=_default_presets_demo)
     demo_data: DemoDataConfig = Field(default_factory=DemoDataConfig)
+    enterprise: EnterpriseConfig = Field(default_factory=EnterpriseConfig)
+    resilience: ResilienceConfig = Field(default_factory=ResilienceConfig)
     #: Default monthly audio hours for the cost estimate (0 hides it).
     monthly_hours: float = Field(default=0.0, ge=0.0)
 

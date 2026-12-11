@@ -218,24 +218,31 @@ MODE_NAMES = {
 
 
 def mode_bars(
-    df: pd.DataFrame, panels: Sequence[tuple[str, str]], path: Path, mode_names: dict[str, str]
+    df: pd.DataFrame,
+    panels: Sequence[tuple[str, str]],
+    path: Path,
+    mode_names: dict[str, str],
+    colors: dict[str, str] | None = None,
 ) -> Path:
     """Grouped bars per enhancer (x) and processing mode (bars), one panel per metric."""
+    palette = colors or MODE_COLORS
     enhancers = [e for e in PALETTE if e in set(df["enhancer"])]
-    modes = [m for m in MODE_COLORS if m in set(df["mode"])]
+    modes = [m for m in palette if m in set(df["mode"])]
     width = 0.8 / max(1, len(modes))
-    fig, axes = plt.subplots(1, len(panels), figsize=(5.4 * len(panels), 4.6), squeeze=False)
+    fig, axes = plt.subplots(1, len(panels), figsize=(6.2 * len(panels), 4.6), squeeze=False)
     for ax, (col, ylabel) in zip(axes[0], panels, strict=True):
         for i, m in enumerate(modes):
             sub = df[df["mode"] == m].set_index("enhancer")
             vals = [float(sub[col].get(e, float("nan"))) for e in enhancers]
             xs = [j + (i - (len(modes) - 1) / 2) * width for j in range(len(enhancers))]
-            ax.bar(xs, vals, width=width * 0.95, color=MODE_COLORS[m], label=mode_names[m])
+            ax.bar(xs, vals, width=width * 0.95, color=palette[m], label=mode_names[m])
         ax.set_xticks(range(len(enhancers)))
-        ax.set_xticklabels([wrap_label(LABELS.get(e, e), 14) for e in enhancers])
+        ax.set_xticklabels([wrap_label(LABELS.get(e, e), 14) for e in enhancers], fontsize=9)
         ax.set_ylabel(ylabel)
     handles, labels = axes[0][0].get_legend_handles_labels()
-    fig.legend(handles, labels, loc="lower center", ncol=len(modes), frameon=False, fontsize=9)
+    fig.legend(
+        handles, labels, loc="lower center", ncol=min(len(modes), 3), frameon=False, fontsize=9
+    )
     fig.tight_layout(rect=(0, 0.1, 1, 1))
     path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(path, dpi=180)

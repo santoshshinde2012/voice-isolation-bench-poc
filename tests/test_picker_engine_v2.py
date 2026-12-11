@@ -77,11 +77,14 @@ def test_written_run_has_exports(run_and_folder) -> None:  # type: ignore[no-unt
         "## 8 kHz telephony check",
         "## VAD threshold sweep",
         "## Cost at 1000",
-        "## Pipeline config",
+        "## Recommended architecture",
+        "## Enterprise readiness",
         "## Transcript diffs",
         "![Trade-off chart](tradeoff.png)",
     ):
         assert section in report
+    assert "```" not in report  # the result analysis shows no source code
+    assert meta["enterprise"]["scorecards"] and (folder / "enterprise.png").exists()
 
 
 def test_telephony_off_skips_second_pass(tmp_path: Path) -> None:
