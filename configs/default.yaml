@@ -71,3 +71,43 @@ download:
   retries: 5
   backoff_s: 2.0
   timeout_s: 120
+
+# Voice isolation picker (`vibench pick`, `vibench app`)
+picker:
+  options: [raw, rnnoise, deepfilternet, noisereduce, krisp]   # krisp = API if KRISP_API_KEY is set
+  placements: [isolate_then_vad, vad_then_isolate, split]
+  weights:                     # transparent score; every metric is lower-is-better
+    wer: 0.35
+    bystander_words: 0.2
+    false_barge_ins: 0.15
+    false_triggers: 0.05
+    missed_speech: 0.1
+    turn_start_delay: 0.1
+    rtf: 0.05
+  scenario_weights:            # used when a scenario hint is given
+    phone: {wer: 0.5, bystander_words: 0.1, false_barge_ins: 0.1}
+    call_center: {wer: 0.3, bystander_words: 0.25, false_barge_ins: 0.2}
+    open_office: {wer: 0.25, bystander_words: 0.3, false_barge_ins: 0.2}
+  algorithmic_latency_ms:      # sources in src/vibench/picker_config.py
+    raw: 0
+    rnnoise: 20
+    deepfilternet: 40
+    noisereduce: 2000
+    krisp_api: 45
+    krisp_reference: 15
+  chunk_ms: 20
+  score_pseudo_wer: false
+  partial_policy: exclude      # or "common": rank on the files every option could process
+  krisp_reference_model: vi_2_5_default
+  max_files: 20
+  output_dir: outputs/picker/runs
+  cache_dir: data/cache/picker
+  app_host: 127.0.0.1
+  app_port: 7861
+  krisp_api:
+    api_key_env: KRISP_API_KEY
+    model: VIVA-tel
+    sample_rate: 16000
+    suppression_level: 100
+    pace: 1.0                  # real-time pace, like Krisp's example client
+    retries: 3

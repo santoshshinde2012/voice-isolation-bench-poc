@@ -18,11 +18,13 @@ from vibench.transcribe.base import TRANSCRIBERS
 PLUGIN_MODULES = (
     "vibench.datasets.controlled",
     "vibench.datasets.krisp",
+    "vibench.datasets.user_folder",
     "vibench.enhancers.raw",
     "vibench.enhancers.rnnoise_enhancer",
     "vibench.enhancers.deepfilter_enhancer",
     "vibench.enhancers.noisereduce_enhancer",
     "vibench.enhancers.krisp_reference",
+    "vibench.enhancers.krisp_api",
     "vibench.metrics.wer",
     "vibench.metrics.bystander",
     "vibench.metrics.reference",

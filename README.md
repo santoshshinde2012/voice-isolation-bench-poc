@@ -117,6 +117,73 @@ Then add `"vibench.enhancers.my_enhancer"` to `PLUGIN_MODULES` in `factory.py` a
 transcribers (`TRANSCRIBERS`) and VADs (`VADS`) work the same way. No core code changes.
 
 
+## Voice isolation picker
+
+The picker answers one question for a team: *on our own recordings, which isolation option
+should sit in front of our voice agent, and where?* It reuses the benchmark's enhancer, VAD,
+transcriber and metric plugins.
+
+**What it does**
+
+1. Takes a few recordings. For each file it uses, when present: a reference transcript
+   (`call1.txt`, or pasted in the UI), speaker labels (`call1.segments.json` with
+   `primary` / `mix` / `secondary` / `noise` spans, or an Audacity `call1.labels.txt`).
+   Files identical to a downloaded Krisp benchmark recording get its transcript and labels.
+   Without a transcript, WER is shown as *pseudo-WER* against the raw Whisper transcript and is
+   not scored.
+2. Runs every option (raw, RNNoise, DeepFilterNet3, noisereduce, Krisp) in three placements:
+   isolate then VAD (VAD and STT hear isolated audio), VAD on raw audio with STT on isolated
+   audio, and a split path (VAD hears isolated audio, STT hears raw audio). STT always
+   receives the VAD-gated stream, as in a live agent.
+3. Measures WER, bystander words per minute, false VAD triggers and false barge-ins per minute,
+   missed target speech, turn-start delay and real-time factor.
+4. Ranks configurations with a transparent score: each metric is min-max normalized among the
+   options (0 best, 1 worst), weighted, and `score = 1 - weighted sum / total weight`. Options
+   over the latency budget (algorithmic delay plus RTF x 20 ms chunk) are left out with the
+   reason shown. Weights, presets per scenario and latencies are in `configs/default.yaml`.
+5. Explains the result in plain words, plays the options side by side, and writes
+   `report.md`, `summary.csv`, `per_file.csv` and the processed audio to
+   `outputs/picker/runs/<run id>/` (kept out of git).
+
+**Use it**
+
+```bash
+make setup                                   # includes gradio and websockets
+.venv/bin/python -m vibench pick --input my_calls/ --budget-ms 100 --scenario call_center
+.venv/bin/python -m vibench app              # http://127.0.0.1:7861
+```
+
+`--transcripts refs.json` (file name to text) and `--scenario any|phone|call_center|open_office`
+are optional. In the app, `?run=<run id>` opens a saved run.
+
+**Krisp**
+
+- With `KRISP_API_KEY` set in the environment, the Krisp option calls the Krisp Voice Isolation
+  API (session token from `POST /v2/sdk/tokens/session`, then the
+  `wss://streaming.krisp.ai/voice-isolation` WebSocket with 30 ms PCM frames). The key is read
+  from the environment only, never written to config or logs. API use is billed by Krisp.
+- Without a key, the Krisp option uses Krisp's published processed files (`vi_2_5_default`)
+  for recordings that match the downloaded Krisp benchmark set, and shows
+  "needs API key" for any other file.
+- Other cloud APIs (ElevenLabs, ai-coustics, NVIDIA) can be added as enhancer plugins; see
+  [docs/commercial-apis.md](docs/commercial-apis.md).
+
+**Code**
+
+```text
+src/vibench/picker_config.py          typed picker config (weights, latencies, Krisp API)
+src/vibench/datasets/user_folder.py   a folder of recordings plus sidecars
+src/vibench/datasets/krisp_index.py   recognizes Krisp benchmark files by content hash
+src/vibench/enhancers/krisp_api.py    Krisp API enhancer (injected HTTP and WebSocket clients)
+src/vibench/picker/engine.py          runs options x placements (components injected)
+src/vibench/picker/scoring.py         pooling, budget filter, weighted ranking
+src/vibench/picker/explain.py         plain-language recommendation from the numbers
+src/vibench/picker/report.py          report.md, CSVs, run.json, playback audio
+src/vibench/picker/service.py         use-case layer shared by CLI and app
+src/vibench/picker/factory.py         composition root (options, models, dataset)
+src/vibench/app/gradio_app.py         the web UI
+```
+
 ## Results summary
 
 Run on an Apple M1 Pro (macOS 27.2.1) with faster-whisper `base.en` (CPU, int8, beam 1).

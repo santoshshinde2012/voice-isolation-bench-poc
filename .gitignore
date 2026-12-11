@@ -16,3 +16,6 @@ enhance.log
 .DS_Store
 # per-file results include transcripts of the Krisp recordings (CC BY-NC); keep them local
 outputs/results/
+# picker runs hold uploaded audio, processed audio and per-file results; keep them local
+outputs/picker/runs/
+.env

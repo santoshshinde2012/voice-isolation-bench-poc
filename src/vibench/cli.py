@@ -1,4 +1,4 @@
-"""Command line entry point: ``vibench {prepare,run,report,all,info}``."""
+"""Command line entry point: ``vibench {prepare,run,report,all,info,pick,app}``."""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ import numpy as np
 
 from vibench import __version__
 from vibench.config import BenchConfig, load_config
+from vibench.datasets.user_folder import InputError
 
 log = logging.getLogger("vibench")
 
@@ -94,10 +95,25 @@ def cmd_report(cfg: BenchConfig) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="vibench", description=__doc__)
-    parser.add_argument("command", choices=["prepare", "run", "report", "all", "info"])
+    parser.add_argument(
+        "command", choices=["prepare", "run", "report", "all", "info", "pick", "app"]
+    )
     parser.add_argument("--config", type=Path, default=Path("configs/default.yaml"))
     parser.add_argument("--log-level", default="INFO")
+    pick = parser.add_argument_group("pick and app")
+    pick.add_argument("--input", type=Path, help="pick: folder of recordings")
+    pick.add_argument("--budget-ms", type=float, default=None, help="pick: latency budget")
+    pick.add_argument(
+        "--scenario", default="any", choices=["any", "phone", "call_center", "open_office"]
+    )
+    pick.add_argument("--transcripts", type=Path, help="pick: JSON of file name -> transcript")
+    pick.add_argument("--host", default=None, help="app: bind address (default from config)")
+    pick.add_argument("--port", type=int, default=None, help="app: port (default from config)")
     args = parser.parse_args(argv)
+    if args.command == "pick" and args.input is None:
+        parser.print_usage(sys.stderr)
+        print("vibench pick: error: --input DIR is required", file=sys.stderr)
+        return 2
 
     from vibench.logging_setup import configure_logging
 
@@ -113,6 +129,20 @@ def main(argv: list[str] | None = None) -> int:
             cmd_run(cfg)
         if args.command in ("report", "all"):
             cmd_report(cfg)
+        if args.command in ("pick", "app"):
+            from vibench.picker import cli as picker_cli
+
+            service = picker_cli.make_service(cfg)
+            if args.command == "pick":
+                return picker_cli.cmd_pick(
+                    service, args.input, args.budget_ms, args.scenario, args.transcripts
+                )
+            return picker_cli.cmd_app(
+                service, args.host or cfg.picker.app_host, args.port or cfg.picker.app_port
+            )
+    except InputError as exc:
+        print(f"vibench {args.command}: error: {exc}", file=sys.stderr)
+        return 2
     except KeyboardInterrupt:
         log.warning("interrupted; rerun the same command to resume")
         return 130

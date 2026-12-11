@@ -7,6 +7,8 @@ from pathlib import Path
 import yaml
 from pydantic import BaseModel, Field, field_validator
 
+from vibench.picker_config import PickerConfig
+
 
 class PathsConfig(BaseModel):
     data_dir: Path = Path("data")
@@ -95,6 +97,7 @@ class BenchConfig(BaseModel):
     order_test: OrderTestConfig = Field(default_factory=OrderTestConfig)
     near_silence: NearSilenceConfig = Field(default_factory=NearSilenceConfig)
     download: DownloadConfig = Field(default_factory=DownloadConfig)
+    picker: PickerConfig = Field(default_factory=PickerConfig)
 
     @field_validator("sample_rate")
     @classmethod

@@ -1,0 +1,108 @@
+"""Composition root for the picker: builds options, components and the input dataset."""
+
+from __future__ import annotations
+
+import logging
+import os
+from collections.abc import Mapping
+from pathlib import Path
+
+from vibench.agent.vad import VADS
+from vibench.config import BenchConfig
+from vibench.datasets.krisp_index import KrispLocalIndex
+from vibench.datasets.user_folder import UserFolderDataset
+from vibench.enhancers.base import ENHANCERS
+from vibench.metrics.base import METRICS
+from vibench.metrics.text import WhisperEnglishNormalizer
+from vibench.picker.engine import PickerComponents, PickerEngine
+from vibench.picker.models import OptionSpec
+from vibench.transcribe.base import TRANSCRIBERS
+
+log = logging.getLogger(__name__)
+
+OPTION_LABELS = {
+    "raw": "Raw (no isolation)",
+    "rnnoise": "RNNoise",
+    "deepfilternet": "DeepFilterNet3",
+    "noisereduce": "noisereduce",
+}
+
+
+def needs_key_reason(env_name: str) -> str:
+    return (
+        f"needs an API key in {env_name}; Krisp's published outputs cover only Krisp "
+        "benchmark files"
+    )
+
+
+def build_options(cfg: BenchConfig, env: Mapping[str, str]) -> list[OptionSpec]:
+    """Resolve configured option names to enhancers. 'krisp' picks the API or published files."""
+    pc = cfg.picker
+    options: list[OptionSpec] = []
+    for name in pc.options:
+        if name != "krisp":
+            options.append(
+                OptionSpec(name, OPTION_LABELS.get(name, name), ENHANCERS.create(name), name)
+            )
+            continue
+        key = env.get(pc.krisp_api.api_key_env, "").strip()
+        if key:
+            options.append(
+                OptionSpec(
+                    "krisp",
+                    f"Krisp API ({pc.krisp_api.model})",
+                    ENHANCERS.create("krisp_api", cfg=pc.krisp_api, api_key=key),
+                    "krisp_api",
+                    warm_up=False,
+                )
+            )
+            log.info("krisp api enabled", extra={"env": pc.krisp_api.api_key_env})
+        else:
+            options.append(
+                OptionSpec(
+                    "krisp",
+                    "Krisp VI 2.5 (published output)",
+                    ENHANCERS.create("krisp_reference", model=pc.krisp_reference_model),
+                    "krisp_reference",
+                    unavailable_reason=needs_key_reason(pc.krisp_api.api_key_env),
+                    warm_up=False,
+                )
+            )
+    return options
+
+
+def build_engine(cfg: BenchConfig, env: Mapping[str, str] | None = None) -> PickerEngine:
+    from vibench.factory import load_plugins
+
+    load_plugins()
+    os.environ.setdefault("HF_HOME", str(cfg.paths.model_cache_dir.resolve() / "hf"))
+    normalizer = WhisperEnglishNormalizer()
+    components = PickerComponents(
+        transcriber=TRANSCRIBERS.create(
+            cfg.transcriber.name,
+            cfg=cfg.transcriber,
+            cache_dir=cfg.paths.model_cache_dir / "whisper",
+        ),
+        vad=VADS.create(cfg.vad.name),
+        options=build_options(cfg, os.environ if env is None else env),
+        wer_metric=METRICS.create("wer", normalizer=normalizer),
+        bystander_metric=METRICS.create(
+            "bystander_words", tolerance_s=cfg.barge_in.boundary_tolerance_s
+        ),
+        vad_cfg=cfg.vad,
+        barge_in=cfg.barge_in,
+        sample_rate=cfg.sample_rate,
+    )
+    return PickerEngine(cfg.picker, components)
+
+
+def build_dataset(
+    cfg: BenchConfig, input_dir: Path, transcripts: Mapping[str, str] | None = None
+) -> UserFolderDataset:
+    root = cfg.paths.data_dir / "krisp"
+    index = KrispLocalIndex(
+        root / cfg.krisp.repo_id.split("/")[-1],
+        root / cfg.krisp.processed_repo_id.split("/")[-1],
+        (cfg.picker.krisp_reference_model,),
+    )
+    return UserFolderDataset(input_dir, index, transcripts, cfg.picker.max_files)
