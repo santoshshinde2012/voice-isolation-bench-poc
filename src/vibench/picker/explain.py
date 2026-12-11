@@ -9,6 +9,7 @@ from vibench.picker.models import (
     NO_ISOLATION,
     PLACEMENT_LABELS,
     PLACEMENT_SHORT,
+    Advice,
     InputInfo,
     RankedConfig,
     Ranking,
@@ -116,6 +117,7 @@ def explain(
     scenario: str,
     *,
     unavailable: dict[str, str],
+    advice: Sequence[Advice] = (),
 ) -> Recommendation:
     choice = ranking.best
     pseudo = any(i.reference_source == "pseudo_raw_whisper" for i in inputs)
@@ -183,4 +185,4 @@ def explain(
     )
     for metric, why in sorted(ranking.dropped_metrics.items()):
         caveats.append(f"Not scored: {metric} ({why}).")
-    return Recommendation(choice, headline, tuple(reasons), tuple(caveats))
+    return Recommendation(choice, headline, tuple(reasons), tuple(caveats), tuple(advice))

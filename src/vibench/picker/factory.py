@@ -1,4 +1,4 @@
-"""Composition root for the picker: builds options, components and the input dataset."""
+"""Composition root for the picker: builds options, components, datasets and the service."""
 
 from __future__ import annotations
 
@@ -14,8 +14,11 @@ from vibench.datasets.user_folder import UserFolderDataset
 from vibench.enhancers.base import ENHANCERS
 from vibench.metrics.base import METRICS
 from vibench.metrics.text import WhisperEnglishNormalizer
+from vibench.picker.demo import DemoBuilder
 from vibench.picker.engine import PickerComponents, PickerEngine
 from vibench.picker.models import OptionSpec
+from vibench.picker.service import PickerService
+from vibench.picker.telephony import G711Telephony
 from vibench.transcribe.base import TRANSCRIBERS
 
 log = logging.getLogger(__name__)
@@ -77,6 +80,7 @@ def build_engine(cfg: BenchConfig, env: Mapping[str, str] | None = None) -> Pick
     load_plugins()
     os.environ.setdefault("HF_HOME", str(cfg.paths.model_cache_dir.resolve() / "hf"))
     normalizer = WhisperEnglishNormalizer()
+    tel = cfg.picker.telephony
     components = PickerComponents(
         transcriber=TRANSCRIBERS.create(
             cfg.transcriber.name,
@@ -92,6 +96,8 @@ def build_engine(cfg: BenchConfig, env: Mapping[str, str] | None = None) -> Pick
         vad_cfg=cfg.vad,
         barge_in=cfg.barge_in,
         sample_rate=cfg.sample_rate,
+        channel=G711Telephony(tel.sample_rate, tel.low_hz, tel.high_hz),
+        normalize=normalizer,
     )
     return PickerEngine(cfg.picker, components)
 
@@ -106,3 +112,21 @@ def build_dataset(
         (cfg.picker.krisp_reference_model,),
     )
     return UserFolderDataset(input_dir, index, transcripts, cfg.picker.max_files)
+
+
+def build_service(cfg: BenchConfig) -> PickerService:
+    """Wire the service. Models load lazily on the first run, not at start-up."""
+    holder: list[PickerService] = []
+
+    def engine() -> PickerEngine:
+        return build_engine(cfg)
+
+    demo = DemoBuilder(cfg, transcriber=lambda: holder[0].engine().c.transcriber)
+    service = PickerService(
+        cfg,
+        engine_factory=engine,
+        dataset_factory=lambda folder, transcripts: build_dataset(cfg, folder, transcripts),
+        demo_factory=demo.ensure,
+    )
+    holder.append(service)
+    return service

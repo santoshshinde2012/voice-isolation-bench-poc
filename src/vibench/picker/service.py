@@ -16,14 +16,16 @@ from typing import Any
 from vibench.config import BenchConfig
 from vibench.datasets.base import Dataset
 from vibench.datasets.user_folder import AUDIO_SUFFIXES, InputError
-from vibench.picker.engine import PickerEngine, Progress
+from vibench.picker.engine import PickerEngine, PickRequest, Progress
 from vibench.picker.report import write_run
-from vibench.picker_config import SCENARIOS
+from vibench.picker_config import SCENARIOS, DemoPreset
 
 log = logging.getLogger(__name__)
 
 EngineFactory = Callable[[], PickerEngine]
 DatasetFactory = Callable[[Path, Mapping[str, str]], Dataset]
+#: Builds a demo folder when it is missing and returns its path.
+DemoFactory = Callable[[DemoPreset], Path]
 
 
 def parse_pasted_transcripts(text: str) -> dict[str, str]:
@@ -39,6 +41,25 @@ def parse_pasted_transcripts(text: str) -> dict[str, str]:
     return out
 
 
+def make_request(
+    budget_ms: float | None,
+    scenario: str = "any",
+    telephony_check: bool = False,
+    monthly_hours: float | None = None,
+) -> PickRequest:
+    """Validate user input into a :class:`PickRequest` (0 or less means 'not set')."""
+    if scenario not in SCENARIOS:
+        raise InputError(f"scenario must be one of {SCENARIOS}")
+    if monthly_hours is not None and monthly_hours < 0:
+        raise InputError("monthly hours cannot be negative")
+    return PickRequest(
+        budget_ms=budget_ms if budget_ms and budget_ms > 0 else None,
+        scenario=scenario,
+        telephony_check=bool(telephony_check),
+        monthly_hours=float(monthly_hours or 0.0),
+    )
+
+
 @dataclass(frozen=True)
 class SavedRun:
     folder: Path
@@ -48,6 +69,32 @@ class SavedRun:
     @property
     def report_path(self) -> Path:
         return self.folder / "report.md"
+
+    @property
+    def chart_path(self) -> Path | None:
+        name = self.meta.get("chart")
+        return self.folder / name if name else None
+
+    @property
+    def budget_ms(self) -> float:
+        """Budget for the form: the saved value, or 0 when the run had none."""
+        value = self.meta.get("budget_ms")
+        return float(value) if value else 0.0
+
+    def downloads(self) -> list[Path]:
+        names = (
+            "report.md",
+            "summary.csv",
+            "per_file.csv",
+            "telephony_summary.csv",
+            "vad_sweep.csv",
+            "costs.csv",
+            "pipeline.yaml",
+            "pipeline.json",
+            "pipeline_example.py",
+            "tradeoff.png",
+        )
+        return [self.folder / n for n in names if (self.folder / n).exists()]
 
     def audio_for(self, stem: str) -> dict[str, Path]:
         return {k: self.folder / v for k, v in self.meta.get("audio", {}).get(stem, {}).items()}
@@ -59,16 +106,22 @@ class PickerService:
         cfg: BenchConfig,
         engine_factory: EngineFactory,
         dataset_factory: DatasetFactory,
+        demo_factory: DemoFactory | None = None,
     ) -> None:
         self.cfg = cfg
         self._engine_factory = engine_factory
         self._dataset_factory = dataset_factory
+        self._demo_factory = demo_factory
         self._engine: PickerEngine | None = None
         self._lock = threading.Lock()
 
     @property
     def runs_dir(self) -> Path:
         return self.cfg.picker.output_dir
+
+    @property
+    def presets(self) -> dict[str, DemoPreset]:
+        return dict(self.cfg.picker.demo_presets)
 
     def engine(self) -> PickerEngine:
         if self._engine is None:
@@ -78,22 +131,15 @@ class PickerService:
     def pick_folder(
         self,
         input_dir: Path,
+        request: PickRequest,
         *,
-        budget_ms: float | None,
-        scenario: str = "any",
         transcripts: Mapping[str, str] | None = None,
         progress: Progress | None = None,
     ) -> SavedRun:
-        if scenario not in SCENARIOS:
-            raise InputError(f"scenario must be one of {SCENARIOS}")
-        if budget_ms is not None and budget_ms <= 0:
-            budget_ms = None
         dataset = self._dataset_factory(input_dir, transcripts or {})
         dataset.prepare()  # validate the input before loading any model
         with self._lock:  # one run at a time; models are not shared across threads
-            run = self.engine().run(
-                dataset, budget_ms=budget_ms, scenario=scenario, progress=progress
-            )
+            run = self.engine().run(dataset, request, progress=progress)
             folder = write_run(run, self.runs_dir)
         log.info("pick written", extra={"run": run.run_id, "folder": str(folder)})
         return self.load(run.run_id)
@@ -101,9 +147,8 @@ class PickerService:
     def pick_uploads(
         self,
         files: Sequence[Path],
+        request: PickRequest,
         *,
-        budget_ms: float | None,
-        scenario: str = "any",
         transcripts: Mapping[str, str] | None = None,
         progress: Progress | None = None,
     ) -> SavedRun:
@@ -112,15 +157,24 @@ class PickerService:
             raise InputError("upload at least one audio file (.wav, .flac, .ogg or .mp3)")
         staging = self.runs_dir / "_uploads" / uuid.uuid4().hex
         staging.mkdir(parents=True)
-        for f in files:  # sidecars (.txt, .segments.json, .labels.txt) travel with the audio
-            shutil.copy2(f, staging / Path(f).name)
-        return self.pick_folder(
-            staging,
-            budget_ms=budget_ms,
-            scenario=scenario,
-            transcripts=transcripts,
-            progress=progress,
-        )
+        try:
+            for f in files:  # sidecars (.txt, .segments.json, .labels.txt) travel with audio
+                shutil.copy2(f, staging / Path(f).name)
+            return self.pick_folder(staging, request, transcripts=transcripts, progress=progress)
+        finally:
+            shutil.rmtree(staging, ignore_errors=True)
+
+    def pick_preset(self, name: str, *, progress: Progress | None = None) -> SavedRun:
+        preset = self.presets.get(name)
+        if preset is None:
+            raise InputError(f"unknown demo preset {name!r}; known: {sorted(self.presets)}")
+        if self._demo_factory is None:
+            raise InputError("demo presets are not configured")
+        if progress:
+            progress(0.0, f"preparing {preset.label}")
+        folder = self._demo_factory(preset)
+        request = make_request(preset.budget_ms, preset.scenario, preset.telephony_check)
+        return self.pick_folder(folder, request, progress=progress)
 
     def list_runs(self) -> list[str]:
         if not self.runs_dir.exists():
@@ -137,3 +191,20 @@ class PickerService:
         with (folder / "summary.csv").open(encoding="utf-8") as handle:
             summary = list(csv.DictReader(handle))
         return SavedRun(folder, meta, summary)
+
+    def export_config(self, run: SavedRun, path: Path) -> Path:
+        """Write the run's pipeline config as YAML, JSON (.json) or Python (.py)."""
+        suffix = path.suffix.lower()
+        if suffix == ".json":
+            text = json.dumps({"pipeline": run.meta.get("plan")}, indent=2)
+        elif suffix == ".py":
+            text = str(run.meta.get("plan_python", ""))
+        elif suffix in (".yaml", ".yml"):
+            text = str(run.meta.get("plan_yaml", ""))
+        else:
+            raise InputError("--export-config must end in .yaml, .yml, .json or .py")
+        if not run.meta.get("plan"):
+            raise InputError("this run has no pipeline plan")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+        return path

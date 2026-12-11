@@ -111,3 +111,23 @@ picker:
     suppression_level: 100
     pace: 1.0                  # real-time pace, like Krisp's example client
     retries: 3
+  monthly_hours: 0             # default for the cost estimate; 0 hides it
+  telephony:                   # --telephony-check: G.711 mu-law, 300-3400 Hz, 8 kHz
+    sample_rate: 8000
+    low_hz: 300
+    high_hz: 3400
+    bypass_margin_wer: 0
+  diagnostics:
+    onset_window_s: 0.15
+    onset_warn_db: 3.0
+    short_turn_max_s: 1.0
+    digital_silence_dbfs: -80
+    digital_silence_warn_pct: 5.0
+    halluc_warn_per_min: 1.0
+    vad_thresholds: [0.2, 0.25, 0.3, 0.35, 0.4, 0.5, 0.6, 0.7]
+    barge_in_weight: 5.0       # one false barge-in/min costs as much as 5 points of missed speech
+    retune_margin: 2.0
+  cost:                        # estimates only; check current list prices
+    hours_per_month: 730
+    peak_factor: 3.0
+    api_prices_usd_per_hour: {krisp: 0.18}   # krisp.ai/pricing, pay as you go

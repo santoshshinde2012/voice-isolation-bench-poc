@@ -53,6 +53,9 @@ class ScoreWeights(BaseModel):
     missed_speech: float = Field(default=0.1, ge=0.0)
     turn_start_delay: float = Field(default=0.1, ge=0.0)
     rtf: float = Field(default=0.05, ge=0.0)
+    #: Off by default: shown as diagnostics, scored only when you give them a weight.
+    short_turn_drop: float = Field(default=0.0, ge=0.0)
+    silence_hallucinations: float = Field(default=0.0, ge=0.0)
 
 
 def _default_presets() -> dict[str, ScoreWeights]:
@@ -80,6 +83,145 @@ def _default_latency() -> dict[str, float]:
     }
 
 
+class ReferencePrice(BaseModel):
+    """A public list price for an isolation service that the picker does not run."""
+
+    name: str
+    usd_per_hour: float = Field(ge=0.0)
+    source: str
+    note: str = ""
+    #: Plan minimum per month, if any (the estimate never goes below it).
+    min_usd_per_month: float = Field(default=0.0, ge=0.0)
+
+
+def _default_api_prices() -> dict[str, float]:
+    # Krisp Voice Isolation API, pay as you go: $0.18 per audio hour (krisp.ai/pricing, Dec 2026).
+    return {"krisp": 0.18}
+
+
+def _default_reference_prices() -> list[ReferencePrice]:
+    return [
+        ReferencePrice(
+            name="Krisp Voice Isolation API (Growth plan)",
+            usd_per_hour=0.12,
+            source="https://krisp.ai/pricing/",
+            note="$400 per month includes $400 of usage at $0.12 per hour",
+            min_usd_per_month=400.0,
+        ),
+        ReferencePrice(
+            name="ElevenLabs Voice Isolator API",
+            usd_per_hour=7.20,
+            source="https://elevenlabs.io/pricing/api",
+            note="$0.12 per minute; batch file API, not live streaming",
+        ),
+    ]
+
+
+class CostConfig(BaseModel):
+    """Inputs of the cost and scale estimate. Every output is labelled as an estimate."""
+
+    hours_per_month: float = Field(default=730.0, gt=0.0)
+    #: Peak concurrent calls divided by average concurrent calls.
+    peak_factor: float = Field(default=3.0, ge=1.0)
+    #: Optional price of one CPU core for a month, to put local options in dollars too.
+    cpu_core_usd_per_month: float | None = Field(default=None, ge=0.0)
+    #: Public list price per audio hour for options the picker can run, by option name.
+    api_prices_usd_per_hour: dict[str, float] = Field(default_factory=_default_api_prices)
+    reference_prices: list[ReferencePrice] = Field(default_factory=_default_reference_prices)
+
+
+class TelephonyConfig(BaseModel):
+    """8 kHz telephony stress check: G.711 mu-law, 300 to 3400 Hz, then back to 16 kHz."""
+
+    sample_rate: int = 8000
+    low_hz: float = 300.0
+    high_hz: float = 3400.0
+    #: Raw must be better than the best isolated option by this many WER points to call bypass.
+    bypass_margin_wer: float = Field(default=0.0, ge=0.0)
+
+
+class DiagnosticsConfig(BaseModel):
+    """Thresholds for the forum-driven failure checks. All are plain, documented heuristics."""
+
+    onset_window_s: float = Field(default=0.15, gt=0.0)
+    #: Warn when the first part of each turn loses this many dB more than the rest of the turn.
+    onset_warn_db: float = 3.0
+    short_turn_max_s: float = Field(default=1.0, gt=0.0)
+    digital_silence_dbfs: float = -80.0
+    digital_silence_warn_pct: float = 5.0
+    #: Warn when hallucinated words per minute of no-speech time exceed raw by this much.
+    halluc_warn_per_min: float = 1.0
+    vad_thresholds: list[float] = Field(
+        default_factory=lambda: [0.2, 0.25, 0.3, 0.35, 0.4, 0.5, 0.6, 0.7]
+    )
+    #: Cost of one false barge-in per minute, in missed-speech percentage points.
+    barge_in_weight: float = Field(default=5.0, ge=0.0)
+    #: Suggest a retune when the best threshold beats the configured one by this many points.
+    retune_margin: float = Field(default=2.0, ge=0.0)
+
+
+class DemoPreset(BaseModel):
+    """A one-click sample run in the app. Folders are built from local data when missing."""
+
+    label: str
+    folder: Path
+    kind: str = "mixed"
+    scenario: str = "any"
+    budget_ms: float | None = None
+    telephony_check: bool = False
+
+    @field_validator("kind")
+    @classmethod
+    def _kind(cls, value: str) -> str:
+        if value not in ("mixed", "krisp", "conversation"):
+            raise ValueError("kind must be mixed, krisp or conversation")
+        return value
+
+
+def _default_presets_demo() -> dict[str, DemoPreset]:
+    return {
+        "mixed": DemoPreset(
+            label="Sample mixed set",
+            folder=Path("data/picker_demo/mixed"),
+            kind="mixed",
+            budget_ms=100,
+        ),
+        "krisp": DemoPreset(
+            label="Sample Krisp set",
+            folder=Path("data/picker_demo/krisp_only"),
+            kind="krisp",
+            budget_ms=100,
+        ),
+        "telephony": DemoPreset(
+            label="Telephony check (8 kHz)",
+            folder=Path("data/picker_demo/conversations"),
+            kind="conversation",
+            scenario="phone",
+            budget_ms=100,
+            telephony_check=True,
+        ),
+    }
+
+
+class DemoDataConfig(BaseModel):
+    """Which local files the demo presets copy. Data stays under data/ and is never committed."""
+
+    mixes: list[str] = Field(
+        default_factory=lambda: [
+            "1089-134691-0001__noise_ambient2_snr5",
+            "1221-135767-0005__noise_ambient1_snr0",
+            "1089-134691-0001__voice_sir5",
+        ]
+    )
+    krisp_files: list[str] = Field(
+        default_factory=lambda: ["work/185.wav", "call_center/015.wav", "phone_calls/122.wav"]
+    )
+    conversations: int = Field(default=3, ge=1, le=10)
+    conversation_snr_db: float = 10.0
+    bystander_sir_db: float = 6.0
+    seed: int = 7
+
+
 class PickerConfig(BaseModel):
     options: list[str] = Field(
         default_factory=lambda: ["raw", "rnnoise", "deepfilternet", "noisereduce", "krisp"]
@@ -101,6 +243,13 @@ class PickerConfig(BaseModel):
     app_host: str = "127.0.0.1"
     app_port: int = 7861
     krisp_api: KrispApiConfig = Field(default_factory=KrispApiConfig)
+    cost: CostConfig = Field(default_factory=CostConfig)
+    telephony: TelephonyConfig = Field(default_factory=TelephonyConfig)
+    diagnostics: DiagnosticsConfig = Field(default_factory=DiagnosticsConfig)
+    demo_presets: dict[str, DemoPreset] = Field(default_factory=_default_presets_demo)
+    demo_data: DemoDataConfig = Field(default_factory=DemoDataConfig)
+    #: Default monthly audio hours for the cost estimate (0 hides it).
+    monthly_hours: float = Field(default=0.0, ge=0.0)
 
     @field_validator("placements")
     @classmethod

@@ -21,10 +21,10 @@ from vibench.datasets.user_folder import UserFolderDataset
 from vibench.enhancers.base import ENHANCERS
 from vibench.factory import load_plugins
 from vibench.metrics.base import METRICS
-from vibench.picker.engine import PickerComponents, PickerEngine
+from vibench.picker.engine import PickerComponents, PickerEngine, PickRequest
 from vibench.picker.models import OptionSpec
 from vibench.picker.report import write_run
-from vibench.picker.service import PickerService
+from vibench.picker.service import PickerService, make_request
 from vibench.picker_config import PickerConfig
 
 SR = 16000
@@ -88,8 +88,7 @@ def test_pick_end_to_end_on_three_files(tmp_path: Path) -> None:
     steps: list[str] = []
     run = engine.run(
         UserFolderDataset(inputs),
-        budget_ms=100.0,
-        scenario="call_center",
+        PickRequest(budget_ms=100.0, scenario="call_center"),
         progress=lambda _f, msg: steps.append(msg),
     )
     folder = write_run(run, tmp_path / "runs")
@@ -104,7 +103,7 @@ def test_pick_end_to_end_on_three_files(tmp_path: Path) -> None:
     assert "needs API key" in (reasons["krisp"] or "")
     assert run.recommendation.choice is not None
     assert run.recommendation.choice.summary.option in {"raw", "rnnoise"}
-    assert steps and steps[-1] == "ranking"
+    assert steps and steps[-1] == "diagnostics"
 
     # report files
     summary = list(csv.DictReader((folder / "summary.csv").open()))
@@ -128,9 +127,7 @@ def test_service_round_trip(tmp_path: Path) -> None:
         engine_factory=lambda: fake_engine(tmp_path, ("raw",)),
         dataset_factory=lambda folder, tr: UserFolderDataset(folder, transcripts=tr),
     )
-    run = service.pick_uploads(
-        sorted(inputs.iterdir()), budget_ms=0, scenario="any", transcripts={}
-    )
+    run = service.pick_uploads(sorted(inputs.iterdir()), make_request(0, "any"), transcripts={})
     assert service.list_runs() == [run.meta["run_id"]]
     assert run.meta["budget_ms"] is None  # 0 means no budget
     assert service.load(run.meta["run_id"]).summary[0]["option"] == "raw"
@@ -153,6 +150,6 @@ def test_pick_with_real_models_on_local_mixes(tmp_path: Path) -> None:
     cfg.picker.options = ["raw", "rnnoise"]
     cfg.picker.output_dir = tmp_path / "runs"
     cfg.picker.cache_dir = tmp_path / "cache"
-    run = build_engine(cfg, env={}).run(build_dataset(cfg, folder), budget_ms=None)
+    run = build_engine(cfg, env={}).run(build_dataset(cfg, folder), PickRequest())
     assert run.recommendation.choice is not None
     assert all(i.reference_source == "pseudo_raw_whisper" for i in run.inputs)

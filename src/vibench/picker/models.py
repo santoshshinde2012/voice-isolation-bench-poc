@@ -71,6 +71,15 @@ class FileMeasurement:
     target_s: float = 0.0
     missed_target_s: float = math.nan
     turn_start_delays: tuple[float, ...] = ()
+    #: Extra attenuation of turn onsets versus the rest of the turn, in dB (isolation only).
+    onset_loss_db: float = math.nan
+    short_turns: float = math.nan
+    short_turns_dropped: float = math.nan
+    #: Share of 20 ms frames at or below the digital-silence floor, in percent.
+    digital_silence_pct: float = math.nan
+    #: Words the STT wrote in no-speech time when it heard the whole, ungated output.
+    halluc_words: float = math.nan
+    no_speech_s: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -91,6 +100,10 @@ class ConfigSummary:
     rtf: float
     latency_ms: float
     unavailable_reason: str | None = None
+    onset_loss_db: float = math.nan
+    short_turn_drop_pct: float = math.nan
+    digital_silence_pct: float = math.nan
+    halluc_per_min: float = math.nan
 
     @property
     def config_id(self) -> str:
@@ -123,9 +136,79 @@ class Ranking:
         return eligible[0] if eligible else None
 
 
+ADVICE_WARN = "warn"
+ADVICE_INFO = "info"
+ADVICE_OK = "ok"
+
+
+@dataclass(frozen=True)
+class Advice:
+    """One actionable finding, shown as a badge plus a sentence."""
+
+    level: str
+    code: str
+    title: str
+    text: str
+
+
 @dataclass(frozen=True)
 class Recommendation:
     choice: RankedConfig | None
     headline: str
     reasons: tuple[str, ...]
     caveats: tuple[str, ...]
+    advice: tuple[Advice, ...] = ()
+
+
+@dataclass(frozen=True)
+class TelephonyCheck:
+    """Result of running every option again on a simulated 8 kHz G.711 version of the input."""
+
+    ranking: Ranking
+    raw: RankedConfig | None
+    best_isolated: RankedConfig | None
+    bypass: bool
+    pseudo_reference: bool
+
+
+@dataclass(frozen=True)
+class VadSweepPoint:
+    threshold: float
+    false_barge_ins_per_min: float
+    miss_pct: float
+    cost: float
+
+
+@dataclass(frozen=True)
+class VadSweep:
+    """VAD threshold sensitivity for one audio stream (raw, or one option's isolated output)."""
+
+    option: str
+    label: str
+    points: tuple[VadSweepPoint, ...]
+    configured: float
+    best_threshold: float | None
+    #: Mean VAD speech probability on labelled target speech.
+    target_prob: float
+    retune: bool
+
+    def at(self, threshold: float) -> VadSweepPoint | None:
+        for p in self.points:
+            if math.isclose(p.threshold, threshold):
+                return p
+        return None
+
+
+COST_LOCAL = "local"
+COST_API = "api"
+COST_REFERENCE = "reference"
+
+
+@dataclass(frozen=True)
+class CostRow:
+    name: str
+    kind: str
+    rtf: float
+    cores: float
+    usd_per_month: float
+    note: str = ""

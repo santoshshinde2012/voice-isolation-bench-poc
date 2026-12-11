@@ -107,6 +107,23 @@ def main(argv: list[str] | None = None) -> int:
         "--scenario", default="any", choices=["any", "phone", "call_center", "open_office"]
     )
     pick.add_argument("--transcripts", type=Path, help="pick: JSON of file name -> transcript")
+    pick.add_argument(
+        "--telephony-check",
+        action="store_true",
+        help="pick: also run every option on a simulated 8 kHz G.711 phone channel",
+    )
+    pick.add_argument(
+        "--monthly-hours",
+        type=float,
+        default=None,
+        help="pick: audio hours per month for the cost and scale estimate",
+    )
+    pick.add_argument(
+        "--export-config",
+        type=Path,
+        default=None,
+        help="pick: write the recommended pipeline config (.yaml, .json or .py)",
+    )
     pick.add_argument("--host", default=None, help="app: bind address (default from config)")
     pick.add_argument("--port", type=int, default=None, help="app: port (default from config)")
     args = parser.parse_args(argv)
@@ -135,7 +152,14 @@ def main(argv: list[str] | None = None) -> int:
             service = picker_cli.make_service(cfg)
             if args.command == "pick":
                 return picker_cli.cmd_pick(
-                    service, args.input, args.budget_ms, args.scenario, args.transcripts
+                    service,
+                    args.input,
+                    args.budget_ms,
+                    args.scenario,
+                    args.transcripts,
+                    telephony_check=args.telephony_check,
+                    monthly_hours=args.monthly_hours,
+                    export_config=args.export_config,
                 )
             return picker_cli.cmd_app(
                 service, args.host or cfg.picker.app_host, args.port or cfg.picker.app_port

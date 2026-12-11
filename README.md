@@ -136,13 +136,15 @@ transcriber and metric plugins.
    audio, and a split path (VAD hears isolated audio, STT hears raw audio). STT always
    receives the VAD-gated stream, as in a live agent.
 3. Measures WER, bystander words per minute, false VAD triggers and false barge-ins per minute,
-   missed target speech, turn-start delay and real-time factor.
+   missed target speech, turn-start delay and real-time factor. Extra diagnostics (below) are
+   reported next to the ranking and do not change the score unless you give them a weight.
 4. Ranks configurations with a transparent score: each metric is min-max normalized among the
    options (0 best, 1 worst), weighted, and `score = 1 - weighted sum / total weight`. Options
    over the latency budget (algorithmic delay plus RTF x 20 ms chunk) are left out with the
    reason shown. Weights, presets per scenario and latencies are in `configs/default.yaml`.
-5. Explains the result in plain words, plays the options side by side, and writes
-   `report.md`, `summary.csv`, `per_file.csv` and the processed audio to
+5. Explains the result in plain words, plays raw, winner and runner-up side by side with a
+   transcript diff, and writes `report.md`, `tradeoff.png`, CSVs, a pipeline config and the
+   processed audio to
    `outputs/picker/runs/<run id>/` (kept out of git).
 
 **Use it**
@@ -155,6 +157,34 @@ make setup                                   # includes gradio and websockets
 
 `--transcripts refs.json` (file name to text) and `--scenario any|phone|call_center|open_office`
 are optional. In the app, `?run=<run id>` opens a saved run.
+
+**Diagnostics, presets and exports**
+
+Each check maps to a failure that voice-agent builders report often in public issue trackers and forums.
+
+| Check | What it tells you |
+|---|---|
+| 8 kHz telephony (`--telephony-check`) | Runs every option again through a simulated G.711 phone channel (300 to 3400 Hz, 8 kHz, mu-law). If raw audio wins there, the report says "Bypass on 8 kHz telephony". |
+| Onset loss and short turns | Measures how many dB the first 150 ms of each target turn lose, and how many turns of 1 s or less the VAD misses ("yes", "no", "okay"). Suggests more speech padding when onsets get clipped. |
+| Digital silence and hallucinations | Measures how much of the output is near-digital silence and how many words an ungated Whisper pass writes into no-speech time. Suggests comfort noise around -60 dBFS and `vad_filter=True`. |
+| VAD threshold sweep | Re-runs the turn simulation over thresholds 0.2 to 0.7 for each stream and flags when the configured threshold needs retuning. |
+| Placement | Explains split path, isolate then VAD, VAD then isolate, or bypass, and why. |
+| Cost at scale (`--monthly-hours`) | Estimates CPU cores from the measured real-time factor and compares API list prices. These are estimates, not quotes. |
+| Integration config (`--export-config`) | Writes a copy-ready YAML, JSON or Python pipeline for the recommended setup. |
+| Transcript diff | Plays raw, winner and runner-up side by side and marks missing, wrong, bystander and hallucinated words. |
+
+Demo presets in the app: **Mixed demo**, **Krisp only** and **Telephony check (8 kHz)**. The telephony preset builds short synthetic calls from local LibriSpeech files on first use. Nothing in `data/` is committed.
+
+```bash
+vibench pick --input data/my_calls --scenario phone --budget-ms 100 \
+  --telephony-check --monthly-hours 1000 --export-config outputs/pipeline.yaml
+vibench app --port 7861
+```
+
+Each run folder also holds `tradeoff.png`, `telephony_summary.csv`, `vad_sweep.csv`, `costs.csv`, `pipeline.yaml`, `pipeline.json` and `pipeline_example.py`.
+
+`--monthly-hours` and the cost table use list prices from `configs/default.yaml` and a
+configurable peak factor. They are estimates, not quotes.
 
 **Krisp**
 
@@ -178,6 +208,14 @@ src/vibench/enhancers/krisp_api.py    Krisp API enhancer (injected HTTP and WebS
 src/vibench/picker/engine.py          runs options x placements (components injected)
 src/vibench/picker/scoring.py         pooling, budget filter, weighted ranking
 src/vibench/picker/explain.py         plain-language recommendation from the numbers
+src/vibench/picker/diagnostics.py     onset loss, short turns, silence, hallucinations, VAD sweep
+src/vibench/picker/telephony.py       G.711 8 kHz channel simulator
+src/vibench/picker/advice.py          placement, telephony and tuning advice from the numbers
+src/vibench/picker/cost.py            monthly hours to CPU cores and API cost
+src/vibench/picker/snippets.py        copy-ready YAML, JSON and Python pipeline config
+src/vibench/picker/diff.py            transcript word diff (missing, wrong, bystander)
+src/vibench/picker/charts.py          trade-off chart PNG
+src/vibench/picker/demo.py            demo presets (mixed, Krisp only, telephony)
 src/vibench/picker/report.py          report.md, CSVs, run.json, playback audio
 src/vibench/picker/service.py         use-case layer shared by CLI and app
 src/vibench/picker/factory.py         composition root (options, models, dataset)

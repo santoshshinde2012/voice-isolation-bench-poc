@@ -31,11 +31,14 @@ METRIC_FIELDS: dict[str, str] = {
     "missed_speech": "miss_pct",
     "turn_start_delay": "turn_delay_ms",
     "rtf": "rtf",
+    "short_turn_drop": "short_turn_drop_pct",
+    "silence_hallucinations": "halluc_per_min",
 }
 
 
 def _ratio(num: float, den: float, scale: float) -> float:
-    return scale * num / den if den > 0 and math.isfinite(num) else math.nan
+    ok = math.isfinite(den) and den > 0 and math.isfinite(num)
+    return scale * num / den if ok else math.nan
 
 
 def _finite_sum(values: Iterable[float]) -> float:
@@ -68,6 +71,9 @@ def summarize(
         algo = latency_ms.get(spec.latency_key, math.nan)
         latency = algo + (rtf * chunk_ms if math.isfinite(rtf) else 0.0)
         total = len(considered) if restrict_to is not None else len(files)
+        onsets = [r.onset_loss_db for r in ok if math.isfinite(r.onset_loss_db)]
+        silences = [r.digital_silence_pct for r in ok if math.isfinite(r.digital_silence_pct)]
+        probed = [r for r in ok if math.isfinite(r.halluc_words)]
         out.append(
             ConfigSummary(
                 option=option,
@@ -95,6 +101,18 @@ def summarize(
                 turn_delay_ms=1000.0 * statistics.fmean(delays) if delays else math.nan,
                 rtf=rtf,
                 latency_ms=latency,
+                onset_loss_db=statistics.median(onsets) if onsets else math.nan,
+                short_turn_drop_pct=_ratio(
+                    _finite_sum(r.short_turns_dropped for r in ok),
+                    _finite_sum(r.short_turns for r in ok),
+                    100,
+                ),
+                digital_silence_pct=statistics.fmean(silences) if silences else math.nan,
+                halluc_per_min=_ratio(
+                    _finite_sum(r.halluc_words for r in probed),
+                    sum(r.no_speech_s for r in probed),
+                    60,
+                ),
                 unavailable_reason="; ".join(reasons)
                 or (spec.unavailable_reason if len(ok) < total else None),
             )
