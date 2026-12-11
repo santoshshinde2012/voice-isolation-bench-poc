@@ -123,13 +123,15 @@ Add an isolation option:
 from vibench.audio import AudioClip
 from vibench.enhancers.base import ENHANCERS
 
+
 class MyEnhancer:
     name = "my_enhancer"
-    general = True          # can process any audio
+    general = True  # can process any audio
 
     def enhance(self, clip: AudioClip) -> AudioClip:
         cleaned = clip.samples  # your processing here (16 kHz mono float32 in and out)
         return clip.with_samples(cleaned)
+
 
 @ENHANCERS.register("my_enhancer")
 def _factory(**_: object) -> MyEnhancer:
