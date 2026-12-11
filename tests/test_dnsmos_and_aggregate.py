@@ -51,3 +51,13 @@ def test_noise_condition_group_regex() -> None:
     s = pd.Series(["noise_ambient1_snr20", "noise_ambient3_snr0", "voice_sir5", "work"])
     grouped = s.str.replace(r"^noise_[a-z0-9]+_", "", regex=True).tolist()
     assert grouped == ["snr20", "snr0", "voice_sir5", "work"]
+
+
+def test_wrap_label_splits_long_snake_case_but_keeps_short_labels() -> None:
+    from vibench.report.charts import wrap_label
+
+    assert wrap_label("Work") == "Work"
+    assert wrap_label("Call center") == "Call center"
+    wrapped = wrap_label("white_noise_-60dBFS")
+    assert "\n" in wrapped and "_" not in wrapped
+    assert all(len(line) <= 12 for line in wrap_label("noise_only_ambient1").split("\n"))

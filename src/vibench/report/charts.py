@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import textwrap
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -26,6 +27,7 @@ PALETTE = {
     "deepfilternet": "#43A047",
     "noisereduce": "#FB8C00",
     "krisp_reference": "#8E24AA",
+    "krisp_api": "#D81B60",
 }
 LABELS = {
     "raw": "Raw",
@@ -33,6 +35,7 @@ LABELS = {
     "deepfilternet": "DeepFilterNet3",
     "noisereduce": "noisereduce",
     "krisp_reference": "Krisp VI 2.5 (published output)",
+    "krisp_api": "Krisp API VIVA-tel (live)",
 }
 
 
@@ -67,6 +70,13 @@ def _save(fig: Figure, path: Path) -> Path:
     return path
 
 
+def wrap_label(label: str, width: int = 12) -> str:
+    """Break long snake_case labels onto several lines so neighbors do not overlap."""
+    if len(label) <= width:
+        return label
+    return textwrap.fill(label.replace("_", " "), width=width, break_long_words=False)
+
+
 def grouped_bars(
     df: pd.DataFrame,
     group_col: str,
@@ -86,7 +96,7 @@ def grouped_bars(
         xs = [j + (i - (len(series) - 1) / 2) * width for j in range(len(groups))]
         ax.bar(xs, vals, width=width * 0.95, color=PALETTE[s], label=LABELS.get(s, s))
     ax.set_xticks(range(len(groups)))
-    ax.set_xticklabels([(group_labels or {}).get(g, g) for g in groups])
+    ax.set_xticklabels([wrap_label((group_labels or {}).get(g, g)) for g in groups])
     ax.set_ylabel(ylabel)
     ax.legend(frameon=False, fontsize=9)
     return _save(fig, path)

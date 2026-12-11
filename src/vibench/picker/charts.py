@@ -23,6 +23,36 @@ def point_label(r: RankedConfig) -> str:
     return f"{name} {tag}".strip()
 
 
+#: Labels whose anchors are closer than this (display pixels) are treated as colliding.
+NEAR_DX_PX = 70.0
+NEAR_DY_PX = 11.0
+LABEL_STEP_PT = 9.0
+
+
+def label_offsets(
+    points_px: Sequence[tuple[float, float]],
+    near_dx: float = NEAR_DX_PX,
+    near_dy: float = NEAR_DY_PX,
+    step: float = LABEL_STEP_PT,
+) -> list[tuple[float, float]]:
+    """Deterministic label offsets (points) so labels of coinciding points do not overlap.
+
+    The first label at a spot sits up and to the right of its marker. Each later point that is
+    close to an earlier one moves its label one step further, alternating below and above, so
+    the result depends only on the input order.
+    """
+    out: list[tuple[float, float]] = []
+    for i, (x, y) in enumerate(points_px):
+        k = sum(1 for px, py in points_px[:i] if abs(px - x) < near_dx and abs(py - y) < near_dy)
+        if k == 0:
+            out.append((6.0, 4.0))
+            continue
+        level = (k + 1) // 2
+        sign = -1.0 if k % 2 else 1.0
+        out.append((6.0, 4.0 + sign * level * step))
+    return out
+
+
 def _finite(*values: float) -> bool:
     return all(math.isfinite(v) for v in values)
 
@@ -54,9 +84,10 @@ def tradeoff_chart(
             "Bystander words per minute",
         ),
     )
+    axes[0].set_xscale("symlog", linthresh=10)
     for ax, rows, xf, yf, xl, yl in panels:
-        for r in rows:
-            x, y = getattr(r.summary, xf), getattr(r.summary, yf)
+        xy = [(getattr(r.summary, xf), getattr(r.summary, yf)) for r in rows]
+        for r, (x, y) in zip(rows, xy, strict=True):
             if r.excluded_reason:
                 ax.scatter(x, y, marker="x", color="#98a2b3", s=40, zorder=2)
             elif r.rank == 1:
@@ -65,11 +96,16 @@ def tradeoff_chart(
                 ax.scatter(x, y, marker="s", color="#344054", s=60, zorder=3)
             else:
                 ax.scatter(x, y, marker="o", color="#2e90fa", s=55, zorder=3)
+        ax.margins(x=0.18, y=0.12)
+        ax.autoscale_view()
+        px = [tuple(ax.transData.transform((x, y))) for x, y in xy]
+        offsets = label_offsets([(float(a), float(b)) for a, b in px])
+        for r, (x, y), off in zip(rows, xy, offsets, strict=True):
             ax.annotate(
                 point_label(r),
                 (x, y),
                 textcoords="offset points",
-                xytext=(6, 4),
+                xytext=off,
                 fontsize=7.5,
                 color="#475467" if r.excluded_reason else "#101828",
             )
@@ -77,7 +113,6 @@ def tradeoff_chart(
         ax.set_ylabel(yl)
         ax.grid(alpha=0.3)
         ax.set_axisbelow(True)
-    axes[0].set_xscale("symlog", linthresh=10)
     if budget_ms is not None and left:
         axes[0].axvline(budget_ms, color="#d92d20", linestyle="--", linewidth=1)
         axes[0].annotate(

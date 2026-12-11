@@ -1,11 +1,22 @@
 # voice-isolation-bench-poc
 
-A small, offline benchmark that answers one practical question: if you put a noise or voice
-isolation step in front of speech-to-text and voice activity detection (VAD), does it help, by
-how much, and what does it cost?
+**Test before you buy.** Voice isolation services promise cleaner audio for your voice agent,
+but they cost money and can also hurt: some options made transcripts worse in our tests. This
+project lets you check, on your own recordings, whether an isolation step helps, by how much,
+where to put it, and what it costs, before you pay for anything.
 
-Everything runs on a laptop CPU. No API keys. Same audio, same speech-to-text engine, same
-metrics for every option; only the isolation step changes.
+It has two parts:
+
+1. **A benchmark** that scores the same audio through several isolation options and one
+   speech-to-text engine, so the only thing that changes is the isolation step.
+2. **A picker** (`vibench pick` and a small web app) that takes a few of your own recordings
+   and tells you which option and which placement to use, with the reasons in plain words.
+
+Everything runs on a laptop CPU. The only paid piece is optional: add a Krisp API key to also
+test the live Krisp service. Without a key, everything else still runs.
+
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20me%20a%20coffee-santoshshin-FFDD00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/santoshshin)
+If this saved you time or money, you can [buy me a coffee](https://buymeacoffee.com/santoshshin).
 
 ## What it compares
 
@@ -13,8 +24,11 @@ metrics for every option; only the isolation step changes.
 - **RNNoise**: Xiph's classic small recurrent denoiser
 - **DeepFilterNet3**: an open real-time speech enhancement model
 - **noisereduce**: spectral gating, no neural network
-- **Krisp VI 2.5 (published output)**: a reference arm. No Krisp model runs here. We score the
-  processed files Krisp published for its own benchmark, with the same tools as everything else.
+- **Krisp VI 2.5 (published output)**: a reference arm. No Krisp model runs for this arm. We
+  score the processed files Krisp published for its own benchmark, with the same tools as
+  everything else.
+- **Krisp API VIVA-tel (live)**: the same audio sent through the live Krisp Voice Isolation
+  API (needs your own `KRISP_API_KEY`; skipped when no key is set).
 
 ## What it measures
 
@@ -45,12 +59,22 @@ Requirements: macOS or Linux, Python 3.11, [uv](https://github.com/astral-sh/uv)
 of free disk.
 
 ```bash
-make setup      # create .venv and install pinned dependencies
+make setup      # create .venv, install pinned dependencies, copy .env.example to .env
 make check      # ruff, mypy, pytest
 make data       # download and build both audio sets (resumable)
-make run        # run the benchmark (resumable; rerun to continue)
+make bench      # run the benchmark (resumable; rerun to continue)
 make report     # summaries, charts and outputs/report.md
+make app        # picker web app on http://127.0.0.1:7861
+make pick INPUT=my_calls BUDGET=100 SCENARIO=phone   # picker on your own recordings
+make help       # every target
 ```
+
+**Quickstart for the Krisp API (optional).** Put your key in `.env` (copy `.env.example`):
+`KRISP_API_KEY=...`. `vibench` loads the `.env` in the project folder at startup. A variable
+that is already set in your shell wins over `.env`. `.env` is git-ignored; never commit it.
+Without a key the live Krisp arm is skipped and the rest of the benchmark runs as usual.
+A full live pass over this benchmark streams about 1.5 hours of audio, which is about
+$0.27 at Krisp's $0.18 per hour list price (a free credit covers it; check your plan).
 
 All settings live in `configs/default.yaml` (sizes, SNR levels, model size, VAD thresholds,
 seeds). Use `--config` or `make run CONFIG=path.yaml` for another file.
@@ -241,48 +265,86 @@ src/vibench/app/gradio_app.py         the web UI
 Run on an Apple M1 Pro (macOS 27.2.1) with faster-whisper `base.en` (CPU, int8, beam 1).
 Full tables, charts and limits are in `outputs/report.md`, `outputs/summary/` and `outputs/charts/`.
 This is a small subset (24 utterances per controlled condition, 20 Krisp recordings per scenario,
-18 recordings in the order test), so differences of a point or two of WER may be noise.
+18 recordings in the order test), so differences of a point or two of WER may be noise. The live
+Krisp API arm (VIVA-tel model, 100% suppression) was run in Dec 2026 from one location in India.
 
 **Controlled mixes, corpus WER (%)**
 
-| Condition | Raw | RNNoise | DeepFilterNet3 | noisereduce |
-|---|---|---|---|---|
-| Noise 20 dB | 4.9 | 6.0 | 5.8 | 7.5 |
-| Noise 10 dB | 5.3 | 7.8 | 6.7 | 11.1 |
-| Noise 5 dB | 6.7 | 12.9 | 8.4 | 14.0 |
-| Noise 0 dB | 16.6 | 25.1 | 20.6 | 27.9 |
-| Second speaker 10 dB | 10.0 | 35.0 | 14.2 | 20.0 |
-| Second speaker 5 dB | 24.8 | 69.8 | 58.5 | 38.1 |
-| Second speaker 0 dB | 82.9 | 92.2 | 91.8 | 84.9 |
+| Condition | Raw | RNNoise | DeepFilterNet3 | noisereduce | Krisp API (live) |
+|---|---|---|---|---|---|
+| Noise 20 dB | 4.9 | 6.0 | 5.8 | 7.5 | 5.3 |
+| Noise 10 dB | 5.3 | 7.8 | 6.7 | 11.1 | 6.0 |
+| Noise 5 dB | 6.7 | 12.9 | 8.4 | 14.0 | 7.8 |
+| Noise 0 dB | 16.6 | 25.1 | 20.6 | 27.9 | 15.7 |
+| Second speaker 10 dB | 10.0 | 35.0 | 14.2 | 20.0 | 22.0 |
+| Second speaker 5 dB | 24.8 | 69.8 | 58.5 | 38.1 | 55.7 |
+| Second speaker 0 dB | 82.9 | 92.2 | 91.8 | 84.9 | 85.1 |
 
-Raw audio had the lowest WER in every controlled condition. The suppressors did improve how the
-audio measures and sounds at low SNR: at noise 0 dB, DeepFilterNet3 raised STOI from 0.775 to 0.869
-and DNSMOS OVRL from 1.55 to 3.04. With a second speaker, every suppressor made WER worse.
+On clean-voice-plus-noise mixes, raw audio was hard to beat: only the live Krisp API matched or
+slightly beat it at 0 dB noise (15.7% against 16.6%). The suppressors did improve how the audio
+measures and sounds at low SNR: at noise 0 dB, DeepFilterNet3 raised STOI from 0.775 to 0.869
+and DNSMOS OVRL from 1.55 to 3.04 (Krisp API: 0.837 and 2.54). With a second speaker in the
+mix, every suppressor, including the live Krisp API, made WER worse than raw.
 
 **Krisp real recordings, corpus WER (%)**
 
-| Scenario | Raw | RNNoise | DeepFilterNet3 | noisereduce | Krisp VI 2.5 (published output) |
-|---|---|---|---|---|---|
-| Work | 40.8 | 29.4 | 27.0 | 56.3 | 12.4 |
-| Call center | 23.9 | 20.2 | 22.0 | 23.6 | 15.4 |
-| Phone calls | 7.9 | 27.6 | 17.8 | 12.3 | 11.7 |
-| All | 24.8 | 24.8 | 22.4 | 30.3 | 13.6 |
+| Scenario | Raw | RNNoise | DeepFilterNet3 | noisereduce | Krisp VI 2.5 (published) | Krisp API (live) |
+|---|---|---|---|---|---|---|
+| Work | 40.8 | 29.4 | 27.0 | 56.3 | 12.4 | 13.1 |
+| Call center | 23.9 | 20.2 | 22.0 | 23.6 | 15.4 | 12.6 |
+| Phone calls | 7.9 | 27.6 | 17.8 | 12.3 | 11.7 | 10.4 |
+| All | 24.8 | 24.8 | 22.4 | 30.3 | 13.6 | 12.2 |
 
-On Work and Call center, isolation helped: every voice isolation option except noisereduce lowered
-WER, and Krisp's published output was best. Bystander words per minute on Work fell from 54.3 (raw)
-to 19.6 (RNNoise), 24.6 (DeepFilterNet3) and 0.3 (Krisp). On Phone calls, raw had the lowest WER
-(7.9%), and RNNoise raised it to 27.6%.
+On Work and Call center, isolation helped: RNNoise and DeepFilterNet3 lowered WER on both
+(noisereduce only on Call center, and barely), and the two Krisp arms were clearly best (12.2% and 13.6% over all 60 recordings, against 24.8% raw).
+The live API matched Krisp's published output closely (it was 1.4 points better overall, and
+within a point on Work). On Phone calls, raw had the lowest WER (7.9%); the closest were the live Krisp
+API (10.4%), the published output (11.7%) and noisereduce (12.3%), while RNNoise raised WER to 27.6%.
+
+Bystander words per minute on Work: raw 54.3, RNNoise 19.6, DeepFilterNet3 24.6, Krisp
+published 0.3, Krisp API (live) 1.9. False barge-ins per minute on Work: raw 3.43, RNNoise 1.99,
+DeepFilterNet3 2.10, Krisp published 0.66, Krisp API (live) 0.55.
 
 **Speed:** median real-time factor noisereduce 0.0066, DeepFilterNet3 0.0638, RNNoise 0.0733.
+The live Krisp API run is a network stream sent at real-time pace, with a median wall time of
+about 1.95 times the audio length including session setup. That is not a CPU speed.
 
-**Order test (18 recordings):** running the VAD on isolated audio ("isolate, then VAD") instead of
-raw audio ("VAD, then isolate") cut false triggers per minute from 12.03 to 6.50 (DeepFilterNet3)
-and 7.32 (RNNoise), and false barge-ins per minute from 3.58 to 1.79 and 1.46. The cost was more
-missed target speech (5.9% to 7.9% and 12.4%) and a longer turn-start delay (85 ms to 134 ms and
-144 ms). WER changed little. For noisereduce, isolating before the VAD did not reduce false
-triggers (12.52 per minute).
+**Order test (18 recordings):** running the VAD on isolated audio ("isolate, then VAD") instead
+of raw audio ("VAD, then isolate") cut false triggers per minute from 12.03 to 6.50
+(DeepFilterNet3) and 7.32 (RNNoise), and false barge-ins per minute from 3.58 to 1.79 and 1.46.
+The cost was more missed target speech (5.9% to 7.9% and 12.4%) and a longer turn-start delay
+(85 ms to 134 ms and 144 ms). With the live Krisp API the same switch cut false triggers per
+minute from 12.03 to 0.16 and false barge-ins from 3.58 to 0.16, at 7.5% missed target speech and
+a 113 ms turn-start delay, with WER staying near 12%.
 
 **Whisper on near-silence (10 s clips with no speech):** without Whisper's VAD filter, it wrote
-invented words on some clips, for example "you" on digital silence (raw, RNNoise, DeepFilterNet3)
-and "Okay." on ambient-noise clips (RNNoise, DeepFilterNet3). With the VAD filter on, every clip
-gave 0 words except one: DeepFilterNet3 on ambient noise 3 still gave "Okay. Okay."
+invented words on some clips for every option except noisereduce, for example "you" on digital
+silence and "Okay." on ambient-noise clips (the live Krisp API wrote "you" on silence and
+low-level white noise, and "Okay. Okay." on one ambient clip). With the VAD filter on, every
+clip gave 0 words except DeepFilterNet3 on ambient noise 3, which still gave "Okay. Okay.".
+
+**Cost of the live run:** the full live Krisp pass streamed about 91 minutes of audio (168
+controlled mixes plus the 60 Krisp recordings) plus about 1 minute of near-silence clips. About
+$0.27 at the $0.18 per hour list price, plus a small, unmetered overhead from retried streams.
+
+## Limits
+
+- Small subset. One speech-to-text model. Compare options within a run, not against other
+  published numbers.
+- The controlled second-speaker mixes are harsh (the second voice is as loud as the target at
+  0 dB), and no option solves them. Real recordings behave differently, so test your own audio.
+- The live Krisp arm depends on the network path, the model served on the day, and your
+  account's limits. Measure the round trip from your own servers before relying on a tight
+  latency budget.
+
+## License and data
+
+Code: MIT (`LICENSE`). Third-party data and models are listed in `DATA_LICENSES.md`.
+**The Krisp Voice Isolation Benchmark Dataset and Krisp's processed outputs are CC BY-NC 4.0
+(non-commercial).** They are downloaded to your machine by `make data` and are not included in or
+redistributed by this repository. Please keep any use of them non-commercial and credit Krisp
+Technologies, Inc.
+
+## Support
+
+If this project helped you, you can [buy me a coffee](https://buymeacoffee.com/santoshshin).

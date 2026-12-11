@@ -34,6 +34,10 @@ class KrispApiConfig(BaseModel):
     backoff_s: float = 2.0
     #: Output is re-aligned to the input by cross-correlation within this window.
     max_align_ms: float = 200.0
+    #: A response shorter than this share of the input is an error (retried), not a result.
+    min_return_ratio: float = Field(default=0.98, gt=0.0, le=1.0)
+    #: Parallel sessions the benchmark runner may open to prefill its cache (1 = sequential).
+    concurrency: int = Field(default=1, ge=1, le=8)
 
     @field_validator("sample_rate")
     @classmethod

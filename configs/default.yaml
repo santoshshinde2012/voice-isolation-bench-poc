@@ -34,7 +34,8 @@ krisp:
   files_per_scenario: 20
   reference_models: [vi_2_5_default]
 
-enhancers: [raw, rnnoise, deepfilternet, noisereduce, krisp_reference]
+# krisp_api runs only when KRISP_API_KEY is set (shell or .env); otherwise it is skipped
+enhancers: [raw, rnnoise, deepfilternet, noisereduce, krisp_reference, krisp_api]
 
 transcriber:
   name: faster_whisper
@@ -60,7 +61,7 @@ barge_in:
 order_test:
   enabled: true
   files_per_scenario: 6
-  enhancers: [rnnoise, deepfilternet, noisereduce]
+  enhancers: [rnnoise, deepfilternet, noisereduce, krisp_api]
 
 near_silence:
   enabled: true
@@ -111,6 +112,7 @@ picker:
     suppression_level: 100
     pace: 1.0                  # real-time pace, like Krisp's example client
     retries: 3
+    concurrency: 2             # parallel sessions for the benchmark prefill; keep within your plan's session limit
   monthly_hours: 0             # default for the cost estimate; 0 hides it
   telephony:                   # --telephony-check: G.711 mu-law, 300-3400 Hz, 8 kHz
     sample_rate: 8000

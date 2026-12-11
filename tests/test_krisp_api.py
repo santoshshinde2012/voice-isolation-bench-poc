@@ -257,3 +257,64 @@ def test_websocket_connect_opts_into_legacy_mode(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(client, "connect", fake_connect)
     krisp_api._websockets_connect("wss://example.invalid", headers={}, open_timeout=1.0)
     assert seen["legacy"] is True
+
+
+def test_concurrency_limit_is_retryable() -> None:
+    err = krisp_api.error_from_payload(
+        {
+            "type": "error",
+            "error": {
+                "code": "concurrency_limit_exceeded",
+                "status_code": 403,
+                "message": "Concurrent session limit reached.",
+            },
+        }
+    )
+    assert err.retryable and err.status == 403
+
+
+class _DropAfter(FakeWs):
+    """Echoes ``keep`` frames, then nothing more comes back (a stalled or dropped link)."""
+
+    def __init__(self, keep: int) -> None:
+        super().__init__()
+        self.keep = keep
+
+    def send(self, message: str | bytes) -> None:
+        if isinstance(message, bytes) and len(self.sent_frames) >= self.keep:
+            self.sent_frames.append(message)
+            return
+        super().send(message)
+
+
+def test_truncated_response_is_retried_never_returned() -> None:
+    clip = AudioClip("c", np.full(16000, 0.2, dtype=np.float32), 16000)
+    good = FakeWs()
+    connect = FakeConnect(_DropAfter(keep=5), good)
+    enh = KrispApiEnhancer(
+        CFG, API_KEY, post=FakePost(ok_token()), connect=connect, sleep=lambda _s: None
+    )
+    out = enh.enhance(clip)
+    assert len(connect.calls) == 2  # first, truncated session was retried
+    assert np.allclose(out.samples[100:-100], 0.1, atol=1e-3)
+
+
+def test_drop_without_close_frame_is_retryable() -> None:
+    class ClosedError(Exception):
+        rcvd = None
+
+        class sent:  # noqa: N801 - mimics websockets' Close object
+            code = 1011
+
+    ClosedError.__name__ = "ConnectionClosedError"
+    err = krisp_api._closed_error(ClosedError())
+    assert err.retryable and err.code == "ws_dropped" and "1011" in str(err)
+
+
+def test_websocket_connect_disables_client_pings(monkeypatch: pytest.MonkeyPatch) -> None:
+    from websockets.sync import client
+
+    seen: dict[str, object] = {}
+    monkeypatch.setattr(client, "connect", lambda url, **kw: seen.update(kw) or object())
+    krisp_api._websockets_connect("wss://example.invalid", headers={}, open_timeout=1.0)
+    assert seen["ping_interval"] is None

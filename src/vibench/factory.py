@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import importlib
+import logging
 import os
+from collections.abc import Mapping
 
 from vibench.agent.vad import VADS
 from vibench.config import BenchConfig
@@ -13,6 +15,8 @@ from vibench.metrics.base import METRICS, Metric
 from vibench.metrics.text import TextNormalizer, WhisperEnglishNormalizer
 from vibench.pipeline import Components
 from vibench.transcribe.base import TRANSCRIBERS
+
+log = logging.getLogger(__name__)
 
 # Importing these modules registers their components. Add a module here to add an option.
 PLUGIN_MODULES = (
@@ -60,10 +64,20 @@ def build_datasets(cfg: BenchConfig) -> list[Dataset]:
     return out
 
 
-def build_enhancers(cfg: BenchConfig) -> list[Enhancer]:
+def build_enhancers(cfg: BenchConfig, env: Mapping[str, str] | None = None) -> list[Enhancer]:
+    """Build the configured enhancers. ``krisp_api`` is added only when its API key is set
+    (from the shell or ``.env``), so the benchmark still runs for anyone without a key."""
+    environ = os.environ if env is None else env
     out: list[Enhancer] = []
     for name in cfg.enhancers:
-        if name == "krisp_reference":
+        if name == "krisp_api":
+            api = cfg.picker.krisp_api
+            key = environ.get(api.api_key_env, "").strip()
+            if not key:
+                log.warning("krisp_api skipped: no API key", extra={"env": api.api_key_env})
+                continue
+            out.append(ENHANCERS.create(name, cfg=api, api_key=key))
+        elif name == "krisp_reference":
             for model in cfg.krisp.reference_models:
                 out.append(ENHANCERS.create(name, model=model))
         else:

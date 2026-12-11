@@ -47,3 +47,15 @@ noise_only_ambient2,rnnoise,False,1,.
 noise_only_ambient2,rnnoise,True,0,
 noise_only_ambient3,rnnoise,False,3,Okay. Okay. Okay.
 noise_only_ambient3,rnnoise,True,0,
+digital_silence,krisp_api,False,1,you
+digital_silence,krisp_api,True,0,
+white_noise_-60dBFS,krisp_api,False,1,You
+white_noise_-60dBFS,krisp_api,True,0,
+white_noise_-50dBFS,krisp_api,False,1,You
+white_noise_-50dBFS,krisp_api,True,0,
+noise_only_ambient1,krisp_api,False,0,
+noise_only_ambient1,krisp_api,True,0,
+noise_only_ambient2,krisp_api,False,0,
+noise_only_ambient2,krisp_api,True,0,
+noise_only_ambient3,krisp_api,False,2,Okay. Okay.
+noise_only_ambient3,krisp_api,True,0,

@@ -45,6 +45,9 @@ _RETRYABLE_CODES = frozenset(
         "capacity_exhausted",
         "model_unavailable",
         "CACHE_UNAVAILABLE",
+        # seen live (HTTP 403 in the error payload) when parallel sessions exceed the plan's
+        # limit; waiting for a session to finish clears it
+        "concurrency_limit_exceeded",
     }
 )
 
@@ -124,6 +127,9 @@ def _websockets_connect(
         open_timeout=open_timeout,
         max_size=2**20,
         legacy=True,
+        # Audio flows both ways every 30 ms, so a dead link shows up as a recv timeout.
+        # Client keepalive pings only added failures on long clips over a flaky link.
+        ping_interval=None,
     )
     return conn
 
@@ -135,8 +141,15 @@ def _is_connection_closed(exc: BaseException) -> bool:
 
 def _closed_error(exc: BaseException) -> KrispApiError:
     rcvd = getattr(exc, "rcvd", None)
+    sent = getattr(exc, "sent", None)
     code = getattr(rcvd, "code", None)
     reason = getattr(rcvd, "reason", "") or "connection closed"
+    if rcvd is None:
+        # No close frame from the server: the connection dropped (network) or our side gave
+        # up (for example a keepalive timeout, sent code 1011). Safe to retry.
+        sent_code = getattr(sent, "code", None)
+        detail = f"connection dropped without a close frame (sent close code {sent_code})"
+        return KrispApiError(detail, code="ws_dropped", retryable=True)
     # 1008 = auth, billing or policy problem: not retryable. 1011-1013 = server side: retry.
     return KrispApiError(
         str(reason),
@@ -255,6 +268,8 @@ class KrispApiEnhancer:
     ) -> None:
         self._cfg = cfg
         self._clock = clock
+        #: Sessions the benchmark runner may run in parallel for this enhancer.
+        self.concurrency = cfg.concurrency
         self._tokens = KrispSessionTokens(api_key, cfg, post)
         self._connect = connect
         self._sleep = sleep
@@ -404,9 +419,16 @@ class KrispApiEnhancer:
             )
         if not received:
             raise KrispApiError("no audio came back", code="empty_response", retryable=True)
+        if len(received) < expected * self._cfg.min_return_ratio:
+            # never hand back (and cache) a truncated clip as if it were complete
+            raise KrispApiError(
+                f"only {len(received)} of {expected} bytes came back",
+                code="short_response",
+                retryable=True,
+            )
         if len(received) < expected:
             log.warning(
-                "krisp api returned less audio than sent",
+                "krisp api returned slightly less audio than sent",
                 extra={"sent_bytes": expected, "received_bytes": len(received)},
             )
         return bytes(received)

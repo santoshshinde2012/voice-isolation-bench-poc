@@ -6,6 +6,7 @@ import logging
 import math
 import time
 from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -60,7 +61,7 @@ class BenchmarkRunner:
 
     def _enhanced(self, enhancer: Enhancer, clip: AudioClip) -> tuple[FloatArray, float]:
         """Return enhanced audio and the real-time factor (NaN when loaded from cache)."""
-        path = self.cache / enhancer.name / f"{clip.key.replace('/', '__')}.wav"
+        path = self._cache_path(enhancer, clip.key)
         timing = path.with_suffix(".rtf")
         if enhancer.name == "raw":
             return clip.samples, 0.0
@@ -71,7 +72,9 @@ class BenchmarkRunner:
         t0 = time.perf_counter()
         out = enhancer.enhance(clip).samples
         elapsed = time.perf_counter() - t0
-        save_audio(path, out, self.sr)
+        partial = path.with_name(path.stem + ".partial.wav")
+        save_audio(partial, out, self.sr)
+        partial.replace(path)  # atomic: an interrupted write never looks like a finished file
         rtf = math.nan if not enhancer.general else elapsed / clip.duration
         timing.write_text(repr(rtf))
         return out, rtf
@@ -86,8 +89,39 @@ class BenchmarkRunner:
         probs = self.c.vad.probabilities(samples, self.sr)
         return probs_to_regions(probs, self.c.vad.frame_s, self.cfg.vad)
 
+    # ---------------------------------------------------------------- remote prefill --
+    def prefill(self) -> None:
+        """Fill the enhanced-audio cache in parallel for enhancers that allow it (remote APIs
+        such as ``krisp_api``, which spend most of their time waiting on the network).
+        Failures are logged and left for the sequential pass to retry."""
+        for enh in self.c.enhancers:
+            workers = int(getattr(enh, "concurrency", 1))
+            if workers <= 1 or not enh.general:
+                continue
+            utts = [u for ds in self.c.datasets for u in ds.items()]
+            todo = [u for u in utts if not self._cache_path(enh, u.key).exists()]
+            if not todo:
+                continue
+            self._warm_up(enh)
+            log.info(
+                "prefill", extra={"enhancer": enh.name, "files": len(todo), "workers": workers}
+            )
+
+            def one(utt: Utterance, enh: Enhancer = enh) -> None:
+                try:
+                    self._enhanced(enh, self._clip(utt))
+                except Exception:
+                    log.exception("prefill failed", extra={"enhancer": enh.name, "key": utt.key})
+
+            with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="prefill") as pool:
+                list(pool.map(one, todo))
+
+    def _cache_path(self, enhancer: Enhancer, key: str) -> Path:
+        return self.cache / enhancer.name / f"{key.replace('/', '__')}.wav"
+
     # ------------------------------------------------------------------- main bench --
     def run_main(self) -> Path:
+        self.prefill()
         sink = CsvSink(self.out / "results" / "main.csv", ("dataset", "key", "enhancer"))
         for ds in self.c.datasets:
             for utt in ds.items():

@@ -1,36 +1,61 @@
+# voice-isolation-bench-poc: common tasks. Run `make help` for the list.
 PY      ?= .venv/bin/python
 UV      ?= uv
 CONFIG  ?= configs/default.yaml
+PORT    ?= 7861
+INPUT   ?= data/picker_demo/mixed
+BUDGET  ?= 100
+SCENARIO ?= any
+# keep a Mac awake during long runs when caffeinate exists
+CAFFEINATE := $(shell command -v caffeinate >/dev/null 2>&1 && echo caffeinate -i)
 
-.PHONY: setup test lint typecheck check data run report all clean
+.DEFAULT_GOAL := help
+.PHONY: help setup lint format typecheck test test-e2e check data bench report all app pick clean
+
+help:           ## list targets
+	@grep -E '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
 
 setup:          ## create the venv and install pinned dependencies
 	$(UV) venv --python 3.11 .venv
 	$(UV) pip install --python $(PY) -r requirements.lock
 	$(UV) pip install --python $(PY) --no-deps -e .
+	@test -f .env || cp .env.example .env
 
-test:           ## unit tests (tiny synthetic fixtures, no downloads)
-	$(PY) -m pytest
-
-lint:           ## ruff
+lint:           ## ruff lint and format check
 	$(PY) -m ruff check src tests
 	$(PY) -m ruff format --check src tests
+
+format:         ## apply ruff formatting and safe fixes
+	$(PY) -m ruff format src tests
+	$(PY) -m ruff check --fix src tests
 
 typecheck:      ## mypy (strict)
 	$(PY) -m mypy
 
-check: lint typecheck test
+test:           ## unit and integration tests (synthetic fixtures, no network)
+	$(PY) -m pytest -q
+
+test-e2e:       ## also run the real Whisper and Silero models on local data
+	VIBENCH_E2E=1 $(PY) -m pytest -q
+
+check: lint typecheck test   ## everything a change must pass
 
 data:           ## download and build datasets (resumable)
 	$(PY) -m vibench prepare --config $(CONFIG)
 
-run:            ## run the benchmark (resumable)
-	$(PY) -m vibench run --config $(CONFIG)
+bench:          ## run the benchmark (resumable; live Krisp API only when KRISP_API_KEY is set)
+	$(CAFFEINATE) $(PY) -m vibench run --config $(CONFIG)
 
 report:         ## summaries, charts, audio samples and outputs/report.md
 	$(PY) -m vibench report --config $(CONFIG)
 
-all: data run report
+all: data bench report   ## data, benchmark and report in one go
 
-clean:          ## remove generated outputs (keeps downloaded data)
-	rm -rf outputs
+app:            ## start the picker web app on http://127.0.0.1:$(PORT)
+	$(PY) -m vibench app --config $(CONFIG) --port $(PORT)
+
+pick:           ## pick from the CLI: make pick INPUT=my_calls BUDGET=100 SCENARIO=phone
+	$(PY) -m vibench pick --config $(CONFIG) --input $(INPUT) --budget-ms $(BUDGET) --scenario $(SCENARIO)
+
+clean:          ## remove picker runs and tool caches (keeps data, .env and benchmark results)
+	rm -rf outputs/picker/runs .pytest_cache .mypy_cache .ruff_cache

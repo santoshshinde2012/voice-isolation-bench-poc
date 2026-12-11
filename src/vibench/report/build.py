@@ -237,8 +237,15 @@ def build_report(cfg: BenchConfig) -> Path:
             "## Krisp real recordings (subset)",
             "",
             f"{n_files} recordings ({per_scenario}). Downloaded by the user under CC BY-NC 4.0; "
-            "not included in this repo. The Krisp arm is Krisp's own published output for the "
-            "same files, scored with the same tools as everything else.",
+            "not included in this repo. 'Krisp VI 2.5 (published output)' is Krisp's own "
+            "processed file for each recording. "
+            + (
+                "'Krisp API VIVA-tel (live)' is the same recording sent through the live Krisp "
+                "Voice Isolation API from this machine. "
+                if (krisp["enhancer"] == "krisp_api").any()
+                else ""
+            )
+            + "Every arm is scored with the same tools.",
             "",
         ]
         for scen in [*cfg.krisp.scenarios, "all"]:
@@ -294,6 +301,16 @@ def build_report(cfg: BenchConfig) -> Path:
             "Krisp's published outputs were not run here, so no speed is measured for them.",
             "",
         ]
+        live = main[main["enhancer"] == "krisp_api"].dropna(subset=["rtf"])
+        if not live.empty:
+            audio_min = float(live.drop_duplicates("key")["duration_s"].sum()) / 60.0
+            lines += [
+                f"Krisp API (live): {live['key'].nunique()} files, {_fmt(audio_min)} minutes of "
+                f"audio, median wall time / audio length {_fmt(float(live['rtf'].median()), 2)}. "
+                "This is a network stream sent at real-time pace plus session setup (token, "
+                "WebSocket, close), so it is not comparable with the CPU numbers above.",
+                "",
+            ]
         if not krisp.empty:
             wer_by = {
                 str(r["enhancer"]): float(r["wer_pct"])
@@ -402,6 +419,8 @@ def build_report(cfg: BenchConfig) -> Path:
         "- DNSMOS here is Microsoft's DNSMOS P.835, not other MOS predictors.",
         "- Real-time factor is whole-file, offline processing on one laptop, not "
         "streaming latency.",
+        "- The live Krisp API arm depends on the network path from this machine, the model "
+        "the API serves on the day of the run, and the account's session limits.",
         "- The VAD simulator treats every non-target stretch as time when the agent is speaking.",
         "",
     ]
