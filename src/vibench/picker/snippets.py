@@ -16,6 +16,8 @@ from vibench.picker.models import (
     TelephonyCheck,
     VadSweep,
 )
+from vibench.placement import SPLIT
+from vibench.placement import get as get_placement
 
 #: Enhancer registry names in vibench for each picker option.
 ENHANCER_NAMES = {
@@ -63,8 +65,9 @@ def plan_pipeline(
         isolator = choice.summary.option
         label = choice.summary.label
         placement = choice.summary.placement
-    vad_input = "isolated" if placement in ("isolate_then_vad", "split") else "raw"
-    stt_input = "isolated" if placement in ("isolate_then_vad", "vad_then_isolate") else "raw"
+    where = get_placement(placement)
+    vad_input = str(where.vad_hears)
+    stt_input = str(where.stt_hears)
     threshold = vad_cfg.threshold
     if sweep is not None and sweep.retune and sweep.best_threshold is not None:
         threshold = sweep.best_threshold
@@ -86,7 +89,7 @@ def plan_pipeline(
     bypass = bool(telephony and telephony.bypass and isolator is not None)
     if bypass:
         notes.append("Bypass isolation for 8 kHz phone calls: raw audio won the telephony check.")
-    if placement == "split":
+    if placement == SPLIT:
         notes.append("Split path needs two streams: isolated audio to VAD, raw audio to STT.")
     return PipelinePlan(
         isolator=isolator,
@@ -209,7 +212,7 @@ def python_snippet(plan: PipelinePlan) -> str:
         "    return ' '.join(s.text.strip() for s in segments)",
         "",
     ]
-    if plan.placement == "split":
+    if plan.placement == SPLIT:
         lines.insert(
             1,
             "# In a streaming framework, keep two streams: isolated audio to the VAD and turn\n"

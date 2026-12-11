@@ -5,24 +5,15 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
+from vibench import placement
 from vibench.enhancers.base import Enhancer
 
 #: Placement used for the "raw" option: VAD and speech-to-text both hear the raw audio.
-NO_ISOLATION = "none"
+NO_ISOLATION = placement.NO_ISOLATION
 
-PLACEMENT_LABELS = {
-    NO_ISOLATION: "no isolation",
-    "isolate_then_vad": "isolate, then VAD (VAD and STT hear isolated audio)",
-    "vad_then_isolate": "VAD on raw audio, STT hears isolated audio",
-    "split": "split path (VAD hears isolated audio, STT hears raw audio)",
-}
-
-PLACEMENT_SHORT = {
-    NO_ISOLATION: "no isolation",
-    "isolate_then_vad": "isolate then VAD",
-    "vad_then_isolate": "VAD then isolate",
-    "split": "the split path",
-}
+#: Read-only views of the placement registry, kept for the report and app modules.
+PLACEMENT_LABELS = {p.name: p.label for p in placement.all_placements()}
+PLACEMENT_SHORT = {p.name: p.short for p in placement.all_placements()}
 
 STATUS_OK = "ok"
 STATUS_UNAVAILABLE = "unavailable"
@@ -38,8 +29,6 @@ class OptionSpec:
     enhancer: Enhancer | None
     latency_key: str
     unavailable_reason: str | None = None
-    #: Run a short warm-up before timing (off for remote, paid APIs).
-    warm_up: bool = True
 
 
 @dataclass(frozen=True)

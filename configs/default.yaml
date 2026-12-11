@@ -62,6 +62,20 @@ order_test:
   enabled: true
   files_per_scenario: 6
   enhancers: [rnnoise, deepfilternet, noisereduce, krisp_api]
+  placements: [isolate_then_vad, vad_then_isolate, split]   # split: VAD hears isolated, STT hears raw
+
+# Whole-file vs chunk-by-chunk processing, the way voice-agent frameworks feed a denoiser.
+# Remote APIs (krisp_api) already stream in 30 ms frames; their cached output is reused, never re-sent.
+streaming_check:
+  enabled: true
+  files_per_scenario: 6
+  enhancers: [rnnoise, deepfilternet, noisereduce, krisp_api]
+  chunk_ms: 200              # typical chunk of Python framework wrappers for offline denoisers
+  context_ms: 1000           # the warm-up fix: feed 1 s of past audio before each chunk
+  native_frame_ms: 30
+  lookahead_ms:              # output delay each wrapper removes; a live stream returns chunks this much later
+    rnnoise: 20
+    deepfilternet: 40
 
 near_silence:
   enabled: true

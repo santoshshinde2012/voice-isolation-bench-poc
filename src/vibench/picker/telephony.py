@@ -9,12 +9,14 @@ then resample back to the pipeline rate (what a framework does before a 16 kHz m
 
 from __future__ import annotations
 
+import math
 from typing import Protocol, runtime_checkable
 
 import numpy as np
 from scipy.signal import butter, sosfiltfilt
 
 from vibench.audio import FloatArray, resample
+from vibench.picker.models import Ranking, TelephonyCheck
 
 MU = 255.0
 
@@ -58,3 +60,21 @@ class G711Telephony:
         m = min(len(out), len(wide))
         out[:m] = wide[:m]
         return out
+
+
+def telephony_verdict(ranking: Ranking, pseudo: bool, margin_wer: float) -> TelephonyCheck:
+    """Bypass when raw ranks first on the 8 kHz channel, or beats every isolated option's WER
+    by more than ``margin_wer`` points."""
+    raw = next((r for r in ranking.ranked if r.summary.option == "raw"), None)
+    isolated = [r for r in ranking.eligible if r.summary.option != "raw"]
+    with_wer = [r for r in isolated if math.isfinite(r.summary.wer_pct)]
+    best_iso = min(with_wer, key=lambda r: r.summary.wer_pct) if with_wer else None
+    if best_iso is None and isolated:
+        best_iso = isolated[0]
+    bypass = False
+    if raw is not None and raw.excluded_reason is None:
+        if (ranking.best is not None and ranking.best.summary.option == "raw") or best_iso is None:
+            bypass = True
+        elif math.isfinite(raw.summary.wer_pct) and math.isfinite(best_iso.summary.wer_pct):
+            bypass = best_iso.summary.wer_pct - raw.summary.wer_pct > margin_wer
+    return TelephonyCheck(ranking, raw, best_iso, bypass, pseudo)

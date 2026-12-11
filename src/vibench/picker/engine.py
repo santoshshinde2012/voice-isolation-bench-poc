@@ -22,6 +22,7 @@ from vibench.config import BargeInConfig, VADConfig
 from vibench.datasets.base import Dataset, Utterance
 from vibench.datasets.krisp_index import file_sha256
 from vibench.enhancers.base import EnhancerUnavailableError
+from vibench.enhancers.cache import EnhancedAudioCache
 from vibench.metrics.base import Metric, MetricInput
 from vibench.picker import diagnostics as diag
 from vibench.picker.advice import build_advice
@@ -47,8 +48,10 @@ from vibench.picker.models import (
 )
 from vibench.picker.scoring import common_files, rank, summarize
 from vibench.picker.snippets import PipelinePlan, plan_pipeline
-from vibench.picker.telephony import ChannelSimulator
+from vibench.picker.telephony import ChannelSimulator, telephony_verdict
 from vibench.picker_config import PickerConfig
+from vibench.placement import Stream
+from vibench.placement import get as get_placement
 from vibench.transcribe.base import Transcriber, Transcript, Word
 
 log = logging.getLogger(__name__)
@@ -70,6 +73,8 @@ class PickerComponents:
     sample_rate: int = 16000
     channel: ChannelSimulator | None = None
     normalize: Normalizer = str.lower
+    #: Enhanced-audio cache; the engine builds one under ``cfg.cache_dir`` when it is None.
+    cache: EnhancedAudioCache | None = None
 
 
 @dataclass(frozen=True)
@@ -144,8 +149,7 @@ class PickerEngine:
         self.cfg = cfg
         self.c = components
         self.sr = components.sample_rate
-        self._clock = clock
-        self._warmed: set[str] = set()
+        self.cache = components.cache or EnhancedAudioCache(cfg.cache_dir, self.sr, clock)
 
     # ---------------------------------------------------------------- helpers --
     def _probs(self, samples: FloatArray) -> npt.NDArray[np.float64]:
@@ -156,22 +160,7 @@ class PickerEngine:
 
     def _enhance(self, spec: OptionSpec, clip: AudioClip, digest: str) -> tuple[FloatArray, float]:
         assert spec.enhancer is not None
-        if spec.name == "raw":
-            return clip.samples, 0.0
-        path = self.cfg.cache_dir / spec.enhancer.name / f"{digest[:24]}.wav"
-        timing = path.with_suffix(".rtf")
-        if path.exists() and timing.exists():
-            return load_audio(path, self.sr), float(timing.read_text())
-        if spec.warm_up and spec.enhancer.general and spec.name not in self._warmed:
-            spec.enhancer.enhance(AudioClip("warmup", np.zeros(self.sr, dtype=np.float32), self.sr))
-            self._warmed.add(spec.name)
-        t0 = self._clock()
-        out = spec.enhancer.enhance(clip).samples
-        elapsed = self._clock() - t0
-        rtf = elapsed / clip.duration if spec.enhancer.general and clip.duration else math.nan
-        save_audio(path, out, self.sr)
-        timing.write_text(repr(rtf))
-        return out, rtf
+        return self.cache.get(spec.enhancer, clip, digest[:24])
 
     def _stream_checks(
         self, utt: Utterance, samples: FloatArray, probe: bool
@@ -339,19 +328,19 @@ class PickerEngine:
                     "halluc_words": halluc,
                     "no_speech_s": no_speech,
                 }
-                split_extra = {**raw_extra, "onset_loss_db": onset}
-                plan = {
-                    "isolate_then_vad": (enhanced, enh_regions, enh_extra),
-                    "vad_then_isolate": (enhanced, raw_regions, enh_extra),
-                    "split": (clip.samples, enh_regions, split_extra),
-                }
-                for placement in placements:
-                    stt_audio, regions, extra = plan[placement]
+                for name in placements:
+                    where = get_placement(name)
                     row, tr = self._measure(
-                        utt, spec.name, placement, stt_audio, regions, rtf, extra
+                        utt,
+                        spec.name,
+                        name,
+                        where.stt_source(clip.samples, enhanced),
+                        where.vad_source(raw_regions, enh_regions),
+                        rtf,
+                        {**where.stt_source(raw_extra, enh_extra), "onset_loss_db": onset},
                     )
                     res.rows.append(row)
-                    res.words[utt.key][f"{spec.name}/{placement}"] = tr.words
+                    res.words[utt.key][f"{spec.name}/{name}"] = tr.words
             log.info("picker file done", extra={"file": utt.key, "stage": stage})
         return res
 
@@ -502,7 +491,7 @@ class PickerEngine:
         choice = ranking.best
         vad_stream = (
             choice.summary.option
-            if choice and choice.summary.placement in ("isolate_then_vad", "split")
+            if choice and get_placement(choice.summary.placement).vad_hears is Stream.ISOLATED
             else "raw"
         )
         plan = plan_pipeline(
@@ -533,24 +522,6 @@ class PickerEngine:
             plan=plan,
             diffs=self._diffs(main, ranking),
         )
-
-
-def telephony_verdict(ranking: Ranking, pseudo: bool, margin_wer: float) -> TelephonyCheck:
-    """Bypass when raw ranks first on the 8 kHz channel, or beats every isolated option's WER
-    by more than ``margin_wer`` points."""
-    raw = next((r for r in ranking.ranked if r.summary.option == "raw"), None)
-    isolated = [r for r in ranking.eligible if r.summary.option != "raw"]
-    with_wer = [r for r in isolated if math.isfinite(r.summary.wer_pct)]
-    best_iso = min(with_wer, key=lambda r: r.summary.wer_pct) if with_wer else None
-    if best_iso is None and isolated:
-        best_iso = isolated[0]
-    bypass = False
-    if raw is not None and raw.excluded_reason is None:
-        if (ranking.best is not None and ranking.best.summary.option == "raw") or best_iso is None:
-            bypass = True
-        elif math.isfinite(raw.summary.wer_pct) and math.isfinite(best_iso.summary.wer_pct):
-            bypass = best_iso.summary.wer_pct - raw.summary.wer_pct > margin_wer
-    return TelephonyCheck(ranking, raw, best_iso, bypass, pseudo)
 
 
 def run_dir(cfg: PickerConfig, run_id: str) -> Path:

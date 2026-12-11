@@ -17,6 +17,7 @@ from vibench.config import BenchConfig
 from vibench.datasets.base import Dataset
 from vibench.datasets.user_folder import AUDIO_SUFFIXES, InputError
 from vibench.picker.engine import PickerEngine, PickRequest, Progress
+from vibench.picker.exporters import EXPORTERS, exporter_for
 from vibench.picker.report import write_run
 from vibench.picker_config import SCENARIOS, DemoPreset
 
@@ -67,6 +68,16 @@ class SavedRun:
     summary: list[dict[str, str]]
 
     @property
+    def exports(self) -> dict[str, str]:
+        """Exported pipeline configs by exporter name (runs saved by older versions kept
+        only YAML and Python)."""
+        saved = self.meta.get("exports")
+        if isinstance(saved, dict):
+            return {str(k): str(v) for k, v in saved.items()}
+        legacy = {"yaml": self.meta.get("plan_yaml"), "python": self.meta.get("plan_python")}
+        return {k: str(v) for k, v in legacy.items() if v}
+
+    @property
     def report_path(self) -> Path:
         return self.folder / "report.md"
 
@@ -89,9 +100,7 @@ class SavedRun:
             "telephony_summary.csv",
             "vad_sweep.csv",
             "costs.csv",
-            "pipeline.yaml",
-            "pipeline.json",
-            "pipeline_example.py",
+            *(e.filename for e in EXPORTERS.values()),
             "tradeoff.png",
         )
         return [self.folder / n for n in names if (self.folder / n).exists()]
@@ -193,17 +202,14 @@ class PickerService:
         return SavedRun(folder, meta, summary)
 
     def export_config(self, run: SavedRun, path: Path) -> Path:
-        """Write the run's pipeline config as YAML, JSON (.json) or Python (.py)."""
-        suffix = path.suffix.lower()
-        if suffix == ".json":
-            text = json.dumps({"pipeline": run.meta.get("plan")}, indent=2)
-        elif suffix == ".py":
-            text = str(run.meta.get("plan_python", ""))
-        elif suffix in (".yaml", ".yml"):
-            text = str(run.meta.get("plan_yaml", ""))
-        else:
-            raise InputError("--export-config must end in .yaml, .yml, .json or .py")
-        if not run.meta.get("plan"):
+        """Write the run's pipeline config in the format the file name asks for (see
+        ``vibench.picker.exporters``)."""
+        exporter = exporter_for(path)
+        if exporter is None:
+            known = ", ".join(e.filename for e in EXPORTERS.values())
+            raise InputError(f"--export-config must end in .yaml, .yml, .json or .py ({known})")
+        text = run.exports.get(exporter.name, "")
+        if not run.meta.get("plan") or not text:
             raise InputError("this run has no pipeline plan")
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")

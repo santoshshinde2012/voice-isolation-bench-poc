@@ -15,6 +15,7 @@ from vibench.picker.models import (
     Ranking,
     Recommendation,
 )
+from vibench.placement import ISOLATE_THEN_VAD, SPLIT, VAD_THEN_ISOLATE
 
 SCENARIO_PHRASES = {
     "phone": "phone",
@@ -88,8 +89,9 @@ def _placement_sentence(ranking: Ranking, choice: RankedConfig) -> str | None:
     option = choice.summary.option
     if option == "raw":
         return None
-    rows = {p: _find(ranking, option, p) for p in ("isolate_then_vad", "vad_then_isolate", "split")}
-    iso, vad_raw, split = rows["isolate_then_vad"], rows["vad_then_isolate"], rows["split"]
+    iso = _find(ranking, option, ISOLATE_THEN_VAD)
+    vad_raw = _find(ranking, option, VAD_THEN_ISOLATE)
+    split = _find(ranking, option, SPLIT)
     parts: list[str] = []
     if iso and vad_raw:
         a = iso.summary.false_barge_ins_per_min

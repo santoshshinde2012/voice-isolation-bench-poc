@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 
-from vibench.app import gradio_app as ui
+from vibench.app import views as ui
 from vibench.picker.service import SavedRun
 
 

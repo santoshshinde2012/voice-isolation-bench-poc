@@ -19,24 +19,12 @@ from vibench.picker.models import (
     VadSweep,
 )
 from vibench.picker_config import DiagnosticsConfig
+from vibench.placement import Stream, all_placements
+from vibench.placement import get as get_placement
 
 SMALL_SAMPLE_FILES = 10
 
-PLACEMENT_WHY = {
-    "split": (
-        "Use the split path: the VAD hears isolated audio, so bystanders and noise trigger "
-        "fewer barge-ins, while the STT hears raw audio, so isolation artifacts cost no words."
-    ),
-    "isolate_then_vad": (
-        "Isolate first, then run VAD and STT on the isolated audio: isolation helped both "
-        "turn-taking and transcription on these files."
-    ),
-    "vad_then_isolate": (
-        "Run the VAD on raw audio and send isolated audio only to the STT: isolation helped "
-        "transcription but made the VAD worse on these files."
-    ),
-    NO_ISOLATION: "Bypass isolation: no option beat raw audio on these files.",
-}
+PLACEMENT_WHY = {p.name: p.why for p in all_placements()}
 
 
 def _f(value: float, digits: int = 1) -> str:
@@ -206,7 +194,7 @@ def build_advice(
             )
     if sweeps:
         stream_option = "raw"
-        if choice is not None and placement in ("isolate_then_vad", "split"):
+        if choice is not None and get_placement(placement).vad_hears is Stream.ISOLATED:
             stream_option = choice.summary.option
         sweep = sweeps.get(stream_option)
         if sweep is not None:

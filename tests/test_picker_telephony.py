@@ -3,10 +3,14 @@ import math
 import numpy as np
 import pytest
 
-from vibench.picker.engine import telephony_verdict
 from vibench.picker.models import ConfigSummary
 from vibench.picker.scoring import rank
-from vibench.picker.telephony import ChannelSimulator, G711Telephony, mulaw_roundtrip
+from vibench.picker.telephony import (
+    ChannelSimulator,
+    G711Telephony,
+    mulaw_roundtrip,
+    telephony_verdict,
+)
 from vibench.picker_config import ScoreWeights
 
 SR = 16000

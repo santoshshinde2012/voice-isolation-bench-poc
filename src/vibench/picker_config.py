@@ -6,7 +6,9 @@ from pathlib import Path
 
 from pydantic import BaseModel, Field, field_validator
 
-PLACEMENTS = ("isolate_then_vad", "vad_then_isolate", "split")
+from vibench.placement import isolating
+
+PLACEMENTS = isolating()
 SCENARIOS = ("any", "phone", "call_center", "open_office")
 
 

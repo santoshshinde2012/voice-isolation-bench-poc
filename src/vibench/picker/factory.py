@@ -12,6 +12,7 @@ from vibench.config import BenchConfig
 from vibench.datasets.krisp_index import KrispLocalIndex
 from vibench.datasets.user_folder import UserFolderDataset
 from vibench.enhancers.base import ENHANCERS
+from vibench.enhancers.cache import EnhancedAudioCache
 from vibench.metrics.base import METRICS
 from vibench.metrics.text import WhisperEnglishNormalizer
 from vibench.picker.demo import DemoBuilder
@@ -56,7 +57,6 @@ def build_options(cfg: BenchConfig, env: Mapping[str, str]) -> list[OptionSpec]:
                     f"Krisp API ({pc.krisp_api.model})",
                     ENHANCERS.create("krisp_api", cfg=pc.krisp_api, api_key=key),
                     "krisp_api",
-                    warm_up=False,
                 )
             )
             log.info("krisp api enabled", extra={"env": pc.krisp_api.api_key_env})
@@ -68,7 +68,6 @@ def build_options(cfg: BenchConfig, env: Mapping[str, str]) -> list[OptionSpec]:
                     ENHANCERS.create("krisp_reference", model=pc.krisp_reference_model),
                     "krisp_reference",
                     unavailable_reason=needs_key_reason(pc.krisp_api.api_key_env),
-                    warm_up=False,
                 )
             )
     return options
@@ -98,6 +97,7 @@ def build_engine(cfg: BenchConfig, env: Mapping[str, str] | None = None) -> Pick
         sample_rate=cfg.sample_rate,
         channel=G711Telephony(tel.sample_rate, tel.low_hz, tel.high_hz),
         normalize=normalizer,
+        cache=EnhancedAudioCache(cfg.picker.cache_dir, cfg.sample_rate),
     )
     return PickerEngine(cfg.picker, components)
 

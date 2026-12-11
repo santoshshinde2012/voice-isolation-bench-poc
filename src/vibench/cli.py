@@ -83,6 +83,8 @@ def cmd_run(cfg: BenchConfig) -> None:
     runner.run_main()
     if cfg.order_test.enabled:
         runner.run_order_test()
+    if cfg.streaming_check.enabled:
+        runner.run_streaming_check()
     if cfg.near_silence.enabled:
         runner.run_near_silence()
 

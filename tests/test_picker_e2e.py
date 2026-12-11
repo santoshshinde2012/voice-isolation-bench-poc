@@ -63,7 +63,6 @@ def fake_engine(tmp_path: Path, option_names: tuple[str, ...]) -> PickerEngine:
             ENHANCERS.create("krisp_reference"),
             "krisp_reference",
             unavailable_reason="needs API key (set KRISP_API_KEY)",
-            warm_up=False,
         )
     )
     comps = PickerComponents(

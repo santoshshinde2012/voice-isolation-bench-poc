@@ -8,6 +8,7 @@ import yaml
 from pydantic import BaseModel, Field, field_validator
 
 from vibench.picker_config import PickerConfig
+from vibench.placement import isolating
 
 
 class PathsConfig(BaseModel):
@@ -69,6 +70,35 @@ class OrderTestConfig(BaseModel):
     enabled: bool = True
     files_per_scenario: int = 8
     enhancers: list[str] = Field(default_factory=lambda: ["rnnoise", "deepfilternet"])
+    #: Placements to score (see ``vibench.placement``); raw audio is always the baseline.
+    placements: list[str] = Field(default_factory=lambda: list(isolating()))
+
+    @field_validator("placements")
+    @classmethod
+    def _known(cls, value: list[str]) -> list[str]:
+        unknown = sorted(set(value) - set(isolating()))
+        if unknown:
+            raise ValueError(f"unknown placements {unknown}; known: {list(isolating())}")
+        return value
+
+
+class StreamingCheckConfig(BaseModel):
+    """Whole-file versus chunk-by-chunk processing (see ``vibench.streaming``)."""
+
+    enabled: bool = True
+    files_per_scenario: int = Field(default=6, ge=1)
+    enhancers: list[str] = Field(default_factory=lambda: ["rnnoise", "deepfilternet"])
+    #: Chunk size that typical Python framework wrappers use for offline denoisers.
+    chunk_ms: float = Field(default=200.0, gt=0.0)
+    #: Past audio fed before each chunk (the warm-up fix); 0 disables that mode.
+    context_ms: float = Field(default=1000.0, ge=0.0)
+    #: Frame size of natively streaming remote APIs, used for their edge measure.
+    native_frame_ms: float = Field(default=30.0, gt=0.0)
+    #: Output delay each local enhancer removes (ms). A live stream returns each chunk this
+    #: much later instead of losing its end, so chunks may see this much future audio.
+    lookahead_ms: dict[str, float] = Field(
+        default_factory=lambda: {"rnnoise": 20.0, "deepfilternet": 40.0}
+    )
 
 
 class NearSilenceConfig(BaseModel):
@@ -95,6 +125,7 @@ class BenchConfig(BaseModel):
     vad: VADConfig = Field(default_factory=VADConfig)
     barge_in: BargeInConfig = Field(default_factory=BargeInConfig)
     order_test: OrderTestConfig = Field(default_factory=OrderTestConfig)
+    streaming_check: StreamingCheckConfig = Field(default_factory=StreamingCheckConfig)
     near_silence: NearSilenceConfig = Field(default_factory=NearSilenceConfig)
     download: DownloadConfig = Field(default_factory=DownloadConfig)
     picker: PickerConfig = Field(default_factory=PickerConfig)

@@ -6,14 +6,10 @@ import math
 from collections.abc import Sequence
 from pathlib import Path
 
-from vibench.picker.models import NO_ISOLATION, RankedConfig
+from vibench.picker.models import RankedConfig
+from vibench.placement import all_placements
 
-SHORT_PLACEMENT = {
-    NO_ISOLATION: "",
-    "isolate_then_vad": "iso>VAD",
-    "vad_then_isolate": "VAD>iso",
-    "split": "split",
-}
+SHORT_PLACEMENT = {p.name: p.tag for p in all_placements()}
 
 
 def point_label(r: RankedConfig) -> str:

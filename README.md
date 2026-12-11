@@ -40,8 +40,17 @@ If this saved you time or money, you can [buy me a coffee](https://buymeacoffee.
 - **STOI and SI-SDR** on our controlled mixes, where the clean speech is known.
 - **Real-time factor**: processing time divided by audio length.
 - **Voice agent front end** (offline): Silero VAD plus a small barge-in state machine, giving
-  false triggers, misses, turn-start delay and false barge-ins. Also an order test (isolate
-  then VAD, versus VAD then isolate) and a check of what Whisper writes on near-silence.
+  false triggers, misses, turn-start delay and false barge-ins. Also a check of what Whisper
+  writes on near-silence.
+- **Placement test**: where should the isolator sit? Every option runs in three placements
+  next to a no-isolation baseline: isolate then VAD, VAD then isolate, and the **split path**
+  (the VAD hears isolated audio, the STT hears raw audio). The split path costs nothing extra:
+  it reuses the isolated audio that is already cached.
+- **Streaming check**: frameworks feed a denoiser small chunks, not whole files. Each local
+  option runs on the whole file, on 200 ms chunks with the model restarting every chunk, and on
+  200 ms chunks with 1 s of past audio as warm-up. It reports WER, false barge-ins and an "edge
+  jump" score that shows clicks at chunk edges. The live Krisp API already streams 30 ms frames,
+  so its cached output is its streaming result.
 
 ## Two audio sets
 
@@ -100,14 +109,28 @@ configs/default.yaml ──> config.py (pydantic) ──> factory.py (compositio
                       noisereduce_...              reference
                       krisp_reference              (STOI, SI-SDR)
                                                      │
+         placement.py (where the isolator sits)    enhancers/cache.py (cached isolated audio)
+         streaming.py (chunked decorator)                  │
                                 pipeline.py (BenchmarkRunner) ──> results.py (CSV sink)
                                                      │
-                                report/aggregate.py ──> report/charts.py ──> report/build.py
+          report/aggregate.py ──> report/charts.py ──> report/sections.py ──> report/build.py
 ```
 
 - Each component type is a small `Protocol` (`Enhancer`, `Dataset`, `Transcriber`, `Metric`,
   `FrameVAD`) with a `Registry`. The runner only knows the protocols; concrete classes are
   injected by `factory.py`.
+- **One contract for every isolator.** `checked_enhance` enforces it: same sample rate, mono,
+  same length, finite samples, float32 out. A broken plugin fails at the source with
+  `EnhancerContractError`, and one parametrized test runs every enhancer (local and API) through
+  the same checks, including pure digital silence. Network services add one more property
+  (`RemoteEnhancer.concurrency`); nothing else in the code asks what kind of enhancer it holds.
+- **Registries instead of `if` chains.** Placements (`placement.py`), config exporters
+  (`picker/exporters.py`), enhancer builders and metric settings (`factory.py`) and report
+  sections (`report/build.py`) are lists or registries. A new placement, export format or report
+  section is one new entry, and the runner, picker, charts and app pick it up.
+- **Small modules.** The isolated-audio cache (`enhancers/cache.py`) is shared by the benchmark
+  and the picker and injected into both. Report sections, app views and the telephony verdict
+  live in their own modules.
 - Pure logic (mixing, WER counts, bystander words, VAD segmentation, the barge-in simulator,
   aggregation) has no I/O and is unit tested with tiny synthetic fixtures.
 - Downloads retry with exponential backoff. Runs are resumable: finished rows are skipped and
@@ -141,6 +164,18 @@ def _factory(**_: object) -> MyEnhancer:
 Then add `"vibench.enhancers.my_enhancer"` to `PLUGIN_MODULES` in `factory.py` and
 `my_enhancer` to `enhancers:` in the config. Metrics (`METRICS`), datasets (`DATASETS`),
 transcribers (`TRANSCRIBERS`) and VADs (`VADS`) work the same way. No core code changes.
+The contract test in `tests/test_enhancer_contract.py` takes one more line for a new option.
+
+Add an export format for the picker (for example another framework):
+
+```python
+from vibench.picker.exporters import FunctionExporter, register
+
+register(FunctionExporter("myframework", "My framework", "my_agent.py", "python", my_render))
+```
+
+`my_render(plan)` returns the file text. The run folder, the Downloads list,
+`--export-config my_agent.py` and a new tab in the app's Integration panel appear on their own.
 
 
 ## Voice isolation picker
@@ -196,7 +231,7 @@ Each check maps to a failure that voice-agent builders report often in public is
 | VAD threshold sweep | Re-runs the turn simulation over thresholds 0.2 to 0.7 for each stream and flags when the configured threshold needs retuning. |
 | Placement | Explains split path, isolate then VAD, VAD then isolate, or bypass, and why. |
 | Cost at scale (`--monthly-hours`) | Estimates CPU cores from the measured real-time factor and compares API list prices. These are estimates, not quotes. |
-| Integration config (`--export-config`) | Writes a copy-ready YAML, JSON or Python pipeline for the recommended setup. |
+| Integration config (`--export-config`) | Writes copy-ready files for the recommended setup: YAML, JSON, a plain Python sketch, a **Pipecat** processor and a **LiveKit Agents** worker. The Pipecat and LiveKit files wire the winning placement for real, including the split path (isolated audio to the VAD, raw audio to the STT). |
 | Transcript diff | Plays raw, winner and runner-up side by side and marks missing, wrong, bystander and hallucinated words. |
 
 Demo presets in the app: **Mixed demo**, **Krisp only** and **Telephony check (8 kHz)**. The telephony preset builds short synthetic calls from local LibriSpeech files on first use. Nothing in `data/` is committed.
@@ -207,7 +242,22 @@ vibench pick --input data/my_calls --scenario phone --budget-ms 100 \
 vibench app --port 7861
 ```
 
-Each run folder also holds `tradeoff.png`, `telephony_summary.csv`, `vad_sweep.csv`, `costs.csv`, `pipeline.yaml`, `pipeline.json` and `pipeline_example.py`.
+Each run folder also holds `tradeoff.png`, `telephony_summary.csv`, `vad_sweep.csv`, `costs.csv`, `pipeline.yaml`, `pipeline.json`, `pipeline_example.py`, `pipecat_pipeline.py` and `livekit_agent.py`.
+
+**Pipecat and LiveKit exports.** Both files were run against pipecat-ai 1.18 and
+livekit-agents 1.9 with test audio:
+
+- `pipecat_pipeline.py` defines `IsolationTap`, one processor placed right after
+  `transport.input()`. It runs the isolator once per frame and sends the VAD one stream and the
+  STT the other. RNNoise and Krisp map to Pipecat's own `RNNoiseFilter` and `KrispVivaFilter`
+  (the Krisp one needs Krisp's SDK and keys). Pipecat ships no DeepFilterNet or noisereduce
+  filter, so those files say so and leave a clear placeholder.
+- `livekit_agent.py` handles isolate then VAD on the room input: Krisp through LiveKit's own
+  noise cancellation (`BVC()`, or `BVCTelephony()` when the phone check says so), other options
+  through an `Isolator` frame processor. For the split path it wraps Silero in an `IsolatedVAD`
+  that hears isolated frames while the STT keeps the raw track. For VAD then isolate it
+  isolates inside `stt_node`. LiveKit's Krisp filter only runs on the room input, so the file
+  says where to put another isolator for the split path.
 
 `--monthly-hours` and the cost table use list prices from `configs/default.yaml` and a
 configurable peak factor. They are estimates, not quotes.
@@ -223,7 +273,7 @@ configurable peak factor. They are estimates, not quotes.
   `vibench app`. A variable already set in your shell always wins over `.env`; an empty one is
   filled from the file. `.env` is git-ignored, and the loader logs only variable names, never
   values.
-- **Live check (Dec 2026, from one location in India, about 23 s of audio):** token exchange
+- **Live check (from one location in India, about 23 s of audio):** token exchange
   took 0.3 to 0.9 s, the WebSocket opened in about 1.1 s and sent `ready` about 0.25 s later.
   Every frame came back (bytes in equal bytes out, no NaNs, no truncation). The model output
   lags the input by about 15 ms, which the aligner removes. The median round trip per 30 ms
@@ -252,14 +302,20 @@ src/vibench/picker/diagnostics.py     onset loss, short turns, silence, hallucin
 src/vibench/picker/telephony.py       G.711 8 kHz channel simulator
 src/vibench/picker/advice.py          placement, telephony and tuning advice from the numbers
 src/vibench/picker/cost.py            monthly hours to CPU cores and API cost
+src/vibench/placement.py              placement registry (none, isolate then VAD, VAD then isolate, split)
+src/vibench/streaming.py              chunked-processing decorator and the edge-jump score
+src/vibench/enhancers/cache.py        isolated-audio cache shared by the benchmark and the picker
 src/vibench/picker/snippets.py        copy-ready YAML, JSON and Python pipeline config
+src/vibench/picker/frameworks.py      Pipecat and LiveKit exports (templates in picker/templates/)
+src/vibench/picker/exporters.py       export-format registry used by the CLI, app and run folder
 src/vibench/picker/diff.py            transcript word diff (missing, wrong, bystander)
 src/vibench/picker/charts.py          trade-off chart PNG
 src/vibench/picker/demo.py            demo presets (mixed, Krisp only, telephony)
 src/vibench/picker/report.py          report.md, CSVs, run.json, playback audio
 src/vibench/picker/service.py         use-case layer shared by CLI and app
 src/vibench/picker/factory.py         composition root (options, models, dataset)
-src/vibench/app/gradio_app.py         the web UI
+src/vibench/app/gradio_app.py         the web UI (layout and wiring)
+src/vibench/app/views.py              pure HTML and table rendering for the UI
 ```
 
 ## Results summary
@@ -268,7 +324,7 @@ Run on an Apple M1 Pro (macOS 27.2.1) with faster-whisper `base.en` (CPU, int8, 
 Full tables, charts and limits are in `outputs/report.md`, `outputs/summary/` and `outputs/charts/`.
 This is a small subset (24 utterances per controlled condition, 20 Krisp recordings per scenario,
 18 recordings in the order test), so differences of a point or two of WER may be noise. The live
-Krisp API arm (VIVA-tel model, 100% suppression) was run in Dec 2026 from one location in India.
+Krisp API arm (VIVA-tel model, 100% suppression) was run from one location in India.
 
 **Controlled mixes, corpus WER (%)**
 
@@ -311,13 +367,53 @@ DeepFilterNet3 2.10, Krisp published 0.66, Krisp API (live) 0.55.
 The live Krisp API run is a network stream sent at real-time pace, with a median wall time of
 about 1.95 times the audio length including session setup. That is not a CPU speed.
 
-**Order test (18 recordings):** running the VAD on isolated audio ("isolate, then VAD") instead
-of raw audio ("VAD, then isolate") cut false triggers per minute from 12.03 to 6.50
-(DeepFilterNet3) and 7.32 (RNNoise), and false barge-ins per minute from 3.58 to 1.79 and 1.46.
-The cost was more missed target speech (5.9% to 7.9% and 12.4%) and a longer turn-start delay
-(85 ms to 134 ms and 144 ms). With the live Krisp API the same switch cut false triggers per
-minute from 12.03 to 0.16 and false barge-ins from 3.58 to 0.16, at 7.5% missed target speech and
-a 113 ms turn-start delay, with WER staying near 12%.
+**Placement test (18 recordings, 6 per scenario).** Raw audio with no isolation: WER 28.6%, 3.58
+false barge-ins per minute. Where the isolator sits changes the result more than which isolator
+you pick:
+
+| Option | Placement | WER % | False barge-ins/min | Bystander words/min | Missed target % | Turn-start delay ms |
+|---|---|---|---|---|---|---|
+| Krisp API (live) | isolate then VAD | 12.4 | 0.16 | 0.7 | 7.5 | 113 |
+| Krisp API (live) | VAD then isolate | 12.0 | 3.58 | 0.5 | 5.9 | 85 |
+| Krisp API (live) | **split path** | **11.8** | 0.16 | 0.2 | 7.5 | 113 |
+| DeepFilterNet3 | isolate then VAD | 24.0 | 1.79 | 33.7 | 7.9 | 134 |
+| DeepFilterNet3 | VAD then isolate | 25.5 | 3.58 | 38.0 | 5.9 | 85 |
+| DeepFilterNet3 | **split path** | **23.3** | 1.79 | 34.8 | 7.9 | 134 |
+| RNNoise | isolate then VAD | 25.6 | 1.46 | 20.5 | 12.4 | 144 |
+| RNNoise | VAD then isolate | 25.0 | 3.58 | 19.5 | 5.9 | 85 |
+| RNNoise | **split path** | **24.7** | 1.46 | 30.7 | 12.4 | 144 |
+
+- Running the VAD on isolated audio (isolate then VAD, or the split path) cut false barge-ins
+  per minute from 3.58 to 0.16 with the live Krisp API, to 1.79 with DeepFilterNet3 and to 1.46
+  with RNNoise. The cost was more missed target speech and a longer turn-start delay.
+- The split path keeps those barge-in numbers and gives the STT the raw audio, so isolation
+  artifacts cannot cost words. Its WER was the lowest of the three placements for all four
+  options: by 0.1 to 2.2 points for Krisp, DeepFilterNet3 and RNNoise (small; a few words on 18
+  files) and by 6.8 points for noisereduce (27.1% against 33.9% and 34.5%). The trade is bystander words: with RNNoise 30.7 against 20.5, because
+  the raw STT stream still carries the bystander.
+- **Phone calls** (6 recordings) show the split path best. Raw audio had
+  6.7% WER but 12.13 false barge-ins per minute. With the live Krisp API: isolate
+  then VAD 9.4% WER, VAD then isolate 8.9%, **split path 6.0%** (raw 6.7%), and 0.00 false
+  barge-ins per minute against 12.13 for raw. DeepFilterNet3 on the same calls: 12.7%, 13.1%
+  and 7.1% for split. RNNoise: 31.4%, 31.8% and 21.2% for split, but it also missed 24.5% of
+  target speech. In this set the split path made an isolator beat raw audio on false
+  barge-ins without paying its word error cost.
+
+**Streaming check (18 recordings, 200 ms chunks, 1 s warm-up, output delay allowed as
+lookahead).** Offline numbers assume the whole file is processed at once. Cut into 200 ms chunks
+with the model restarting each time, the audio gets clicks at the chunk edges: the edge-jump
+score (1.0 is invisible) went from 0.98 to 2.47 for RNNoise, 0.96 to 2.87 for DeepFilterNet3
+and stayed at 0.97 to 0.98 for noisereduce. Feeding 1 s of past audio before each chunk brought it
+back to 1.12 for RNNoise and 1.06 for DeepFilterNet3. The live Krisp API streams natively and
+scored 1.00. Word error moved in both directions and is noisy on this size: RNNoise 24.0% whole
+file against 31.4% chunked (31.2% with warm-up), DeepFilterNet3 30.1% against 21.2% (21.5%),
+noisereduce 31.4% against 27.9% (27.0%), and Krisp API (native stream) 13.5%. The reliable
+finding is the clicks and the dependence on how the wrapper feeds the model, not a direction
+for WER. Test your own framework's chunk size before you trust an offline score.
+
+**Extra Krisp spend for the placement and streaming checks:** $0. They reuse the isolated
+audio already cached from the main run, and a guard in the run raised an error if the API was
+called.
 
 **Whisper on near-silence (10 s clips with no speech):** without Whisper's VAD filter, it wrote
 invented words on some clips for every option except noisereduce, for example "you" on digital

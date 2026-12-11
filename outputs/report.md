@@ -43,18 +43,95 @@ Krisp's published outputs were not run here, so no speed is measured for them.
 
 Krisp API (live): 228 files, 90.6 minutes of audio, median wall time / audio length 1.95. This is a network stream sent at real-time pace plus session setup (token, WebSocket, close), so it is not comparable with the CPU numbers above.
 
-## Order test: isolate then VAD, or VAD then isolate
+## Placement test: where should the isolator sit?
 
-18 real recordings. In 'VAD then isolate' the VAD hears the raw audio; in 'isolate then VAD' it hears the cleaned audio. Speech-to-text receives the cleaned audio, gated by that VAD.
+18 real recordings (Call center 6, Phone calls 6, Work 6). Speech-to-text hears the audio gated by the VAD. Four placements:
 
-- DeepFilterNet3, isolate then vad: false triggers/min 6.50, false barge-ins/min 1.79, missed target speech 7.9%, turn-start delay 134 ms, WER 24.0%, bystander words/min 33.7
-- DeepFilterNet3, vad then isolate: false triggers/min 12.03, false barge-ins/min 3.58, missed target speech 5.9%, turn-start delay 85 ms, WER 25.5%, bystander words/min 38.0
-- noisereduce, isolate then vad: false triggers/min 12.52, false barge-ins/min 3.09, missed target speech 10.1%, turn-start delay 129 ms, WER 34.5%, bystander words/min 40.2
-- noisereduce, vad then isolate: false triggers/min 12.03, false barge-ins/min 3.58, missed target speech 5.9%, turn-start delay 85 ms, WER 33.9%, bystander words/min 54.8
-- RNNoise, isolate then vad: false triggers/min 7.32, false barge-ins/min 1.46, missed target speech 12.4%, turn-start delay 144 ms, WER 25.6%, bystander words/min 20.5
-- RNNoise, vad then isolate: false triggers/min 12.03, false barge-ins/min 3.58, missed target speech 5.9%, turn-start delay 85 ms, WER 25.0%, bystander words/min 19.5
-- Krisp API VIVA-tel (live), isolate then vad: false triggers/min 0.16, false barge-ins/min 0.16, missed target speech 7.5%, turn-start delay 113 ms, WER 12.4%, bystander words/min 0.7
-- Krisp API VIVA-tel (live), vad then isolate: false triggers/min 12.03, false barge-ins/min 3.58, missed target speech 5.9%, turn-start delay 85 ms, WER 12.0%, bystander words/min 0.5
+- no isolation: VAD and STT hear raw audio (the baseline)
+- isolate then VAD: VAD and STT hear isolated audio
+- VAD then isolate: VAD hears raw audio, STT hears isolated audio
+- split path: VAD hears isolated audio, STT hears raw audio
+
+Every isolated stream comes from the cache, so the split path cost no extra API time.
+
+All scenarios:
+
+- Raw, no isolation: WER 28.6%, false barge-ins/min 3.58, bystander words/min 54.3, missed target speech 5.9%, turn-start delay 85 ms
+- RNNoise, isolate then VAD: WER 25.6%, false barge-ins/min 1.46, bystander words/min 20.5, missed target speech 12.4%, turn-start delay 144 ms
+- RNNoise, VAD then isolate: WER 25.0%, false barge-ins/min 3.58, bystander words/min 19.5, missed target speech 5.9%, turn-start delay 85 ms
+- RNNoise, split path: WER 24.7%, false barge-ins/min 1.46, bystander words/min 30.7, missed target speech 12.4%, turn-start delay 144 ms
+- DeepFilterNet3, isolate then VAD: WER 24.0%, false barge-ins/min 1.79, bystander words/min 33.7, missed target speech 7.9%, turn-start delay 134 ms
+- DeepFilterNet3, VAD then isolate: WER 25.5%, false barge-ins/min 3.58, bystander words/min 38.0, missed target speech 5.9%, turn-start delay 85 ms
+- DeepFilterNet3, split path: WER 23.3%, false barge-ins/min 1.79, bystander words/min 34.8, missed target speech 7.9%, turn-start delay 134 ms
+- noisereduce, isolate then VAD: WER 34.5%, false barge-ins/min 3.09, bystander words/min 40.2, missed target speech 10.1%, turn-start delay 129 ms
+- noisereduce, VAD then isolate: WER 33.9%, false barge-ins/min 3.58, bystander words/min 54.8, missed target speech 5.9%, turn-start delay 85 ms
+- noisereduce, split path: WER 27.1%, false barge-ins/min 3.09, bystander words/min 49.1, missed target speech 10.1%, turn-start delay 129 ms
+- Krisp API VIVA-tel (live), isolate then VAD: WER 12.4%, false barge-ins/min 0.16, bystander words/min 0.7, missed target speech 7.5%, turn-start delay 113 ms
+- Krisp API VIVA-tel (live), VAD then isolate: WER 12.0%, false barge-ins/min 3.58, bystander words/min 0.5, missed target speech 5.9%, turn-start delay 85 ms
+- Krisp API VIVA-tel (live), split path: WER 11.8%, false barge-ins/min 0.16, bystander words/min 0.2, missed target speech 7.5%, turn-start delay 113 ms
+
+Work:
+
+- Raw, no isolation: WER 31.6%, false barge-ins/min 4.19, bystander words/min 39.8, missed target speech 2.5%, turn-start delay 27 ms
+- RNNoise, isolate then VAD: WER 25.9%, false barge-ins/min 2.10, bystander words/min 25.8, missed target speech 5.0%, turn-start delay 94 ms
+- RNNoise, VAD then isolate: WER 24.1%, false barge-ins/min 4.19, bystander words/min 25.1, missed target speech 2.5%, turn-start delay 27 ms
+- RNNoise, split path: WER 18.4%, false barge-ins/min 2.10, bystander words/min 22.0, missed target speech 5.0%, turn-start delay 94 ms
+- DeepFilterNet3, isolate then VAD: WER 28.6%, false barge-ins/min 2.79, bystander words/min 37.7, missed target speech 3.7%, turn-start delay 47 ms
+- DeepFilterNet3, VAD then isolate: WER 34.2%, false barge-ins/min 4.19, bystander words/min 47.1, missed target speech 2.5%, turn-start delay 27 ms
+- DeepFilterNet3, split path: WER 28.0%, false barge-ins/min 2.79, bystander words/min 36.3, missed target speech 3.7%, turn-start delay 47 ms
+- noisereduce, isolate then VAD: WER 42.0%, false barge-ins/min 3.84, bystander words/min 50.6, missed target speech 5.0%, turn-start delay 50 ms
+- noisereduce, VAD then isolate: WER 49.7%, false barge-ins/min 4.19, bystander words/min 61.1, missed target speech 2.5%, turn-start delay 27 ms
+- noisereduce, split path: WER 30.9%, false barge-ins/min 3.84, bystander words/min 46.4, missed target speech 5.0%, turn-start delay 50 ms
+- Krisp API VIVA-tel (live), isolate then VAD: WER 6.8%, false barge-ins/min 0.35, bystander words/min 0.7, missed target speech 3.6%, turn-start delay 86 ms
+- Krisp API VIVA-tel (live), VAD then isolate: WER 6.8%, false barge-ins/min 4.19, bystander words/min 0.0, missed target speech 2.5%, turn-start delay 27 ms
+- Krisp API VIVA-tel (live), split path: WER 7.3%, false barge-ins/min 0.35, bystander words/min 0.0, missed target speech 3.6%, turn-start delay 86 ms
+
+Call center:
+
+- Raw, no isolation: WER 38.0%, false barge-ins/min 2.56, bystander words/min 70.5, missed target speech 6.8%, turn-start delay 183 ms
+- RNNoise, isolate then VAD: WER 22.6%, false barge-ins/min 0.96, bystander words/min 16.7, missed target speech 12.5%, turn-start delay 272 ms
+- RNNoise, VAD then isolate: WER 22.1%, false barge-ins/min 2.56, bystander words/min 15.4, missed target speech 6.8%, turn-start delay 183 ms
+- RNNoise, split path: WER 30.0%, false barge-ins/min 0.96, bystander words/min 40.4, missed target speech 12.5%, turn-start delay 272 ms
+- DeepFilterNet3, isolate then VAD: WER 27.1%, false barge-ins/min 0.64, bystander words/min 31.7, missed target speech 9.5%, turn-start delay 296 ms
+- DeepFilterNet3, VAD then isolate: WER 26.9%, false barge-ins/min 2.56, bystander words/min 31.7, missed target speech 6.8%, turn-start delay 183 ms
+- DeepFilterNet3, split path: WER 28.9%, false barge-ins/min 0.64, bystander words/min 35.2, missed target speech 9.5%, turn-start delay 296 ms
+- noisereduce, isolate then VAD: WER 40.7%, false barge-ins/min 1.92, bystander words/min 32.7, missed target speech 12.8%, turn-start delay 291 ms
+- noisereduce, VAD then isolate: WER 35.9%, false barge-ins/min 2.56, bystander words/min 51.9, missed target speech 6.8%, turn-start delay 183 ms
+- noisereduce, split path: WER 33.8%, false barge-ins/min 1.92, bystander words/min 54.1, missed target speech 12.8%, turn-start delay 291 ms
+- Krisp API VIVA-tel (live), isolate then VAD: WER 17.0%, false barge-ins/min 0.00, bystander words/min 0.6, missed target speech 9.2%, turn-start delay 210 ms
+- Krisp API VIVA-tel (live), VAD then isolate: WER 16.4%, false barge-ins/min 2.56, bystander words/min 1.0, missed target speech 6.8%, turn-start delay 183 ms
+- Krisp API VIVA-tel (live), split path: WER 17.2%, false barge-ins/min 0.00, bystander words/min 0.3, missed target speech 9.2%, turn-start delay 210 ms
+
+Phone calls:
+
+- Raw, no isolation: WER 6.7%, false barge-ins/min 12.13, bystander words/min 0.0, missed target speech 9.8%, turn-start delay 44 ms
+- RNNoise, isolate then VAD: WER 31.4%, false barge-ins/min 0.00, bystander words/min 0.0, missed target speech 24.5%, turn-start delay 65 ms
+- RNNoise, VAD then isolate: WER 31.8%, false barge-ins/min 12.13, bystander words/min 0.0, missed target speech 9.8%, turn-start delay 44 ms
+- RNNoise, split path: WER 21.2%, false barge-ins/min 0.00, bystander words/min 0.0, missed target speech 24.5%, turn-start delay 65 ms
+- DeepFilterNet3, isolate then VAD: WER 12.7%, false barge-ins/min 6.06, bystander words/min 0.0, missed target speech 11.1%, turn-start delay 60 ms
+- DeepFilterNet3, VAD then isolate: WER 13.1%, false barge-ins/min 12.13, bystander words/min 0.0, missed target speech 9.8%, turn-start delay 44 ms
+- DeepFilterNet3, split path: WER 7.1%, false barge-ins/min 6.06, bystander words/min 0.0, missed target speech 11.1%, turn-start delay 60 ms
+- noisereduce, isolate then VAD: WER 13.9%, false barge-ins/min 12.13, bystander words/min 0.0, missed target speech 12.8%, turn-start delay 46 ms
+- noisereduce, VAD then isolate: WER 12.3%, false barge-ins/min 12.13, bystander words/min 0.0, missed target speech 9.8%, turn-start delay 44 ms
+- noisereduce, split path: WER 9.6%, false barge-ins/min 12.13, bystander words/min 0.0, missed target speech 12.8%, turn-start delay 46 ms
+- Krisp API VIVA-tel (live), isolate then VAD: WER 9.4%, false barge-ins/min 0.00, bystander words/min 0.0, missed target speech 10.2%, turn-start delay 44 ms
+- Krisp API VIVA-tel (live), VAD then isolate: WER 8.9%, false barge-ins/min 12.13, bystander words/min 0.0, missed target speech 9.8%, turn-start delay 44 ms
+- Krisp API VIVA-tel (live), split path: WER 6.0%, false barge-ins/min 0.00, bystander words/min 0.0, missed target speech 10.2%, turn-start delay 44 ms
+
+## Streaming check: whole file versus chunk by chunk
+
+18 real recordings. Offline numbers can hide what happens when a framework feeds a denoiser 200 ms at a time and the model's state restarts at every chunk. The fix, feeding 1 s of past audio before each chunk and keeping only the new part, is measured too. Edge jump compares the sample-to-sample jump at chunk edges with the jumps within 1 ms of them (about 1 means no clicks). The live Krisp API already streams in 30 ms frames with server-side state, so its cached output is its streaming result (no extra API time).
+
+- RNNoise, whole file: WER 24.0%, edge jump 0.98, false barge-ins/min 1.46, bystander words/min 19.0
+- RNNoise, chunked, state restarts: WER 31.4%, edge jump 2.47, false barge-ins/min 2.76, bystander words/min 48.1
+- RNNoise, chunked with warm-up context: WER 31.2%, edge jump 1.12, false barge-ins/min 2.76, bystander words/min 43.1
+- DeepFilterNet3, whole file: WER 30.1%, edge jump 0.96, false barge-ins/min 1.79, bystander words/min 35.9
+- DeepFilterNet3, chunked, state restarts: WER 21.2%, edge jump 2.87, false barge-ins/min 1.63, bystander words/min 0.8
+- DeepFilterNet3, chunked with warm-up context: WER 21.5%, edge jump 1.06, false barge-ins/min 1.63, bystander words/min 3.3
+- noisereduce, whole file: WER 31.4%, edge jump 0.97, false barge-ins/min 3.09, bystander words/min 44.6
+- noisereduce, chunked, state restarts: WER 27.9%, edge jump 0.98, false barge-ins/min 3.58, bystander words/min 51.4
+- noisereduce, chunked with warm-up context: WER 27.0%, edge jump 1.27, false barge-ins/min 4.23, bystander words/min 40.8
+- Krisp API VIVA-tel (live), native stream: WER 13.5%, edge jump 1.00, false barge-ins/min 0.16, bystander words/min 0.7
 
 ## Whisper on near-silence
 
@@ -136,3 +213,5 @@ Each input is 10 seconds with no speech. Any word is invented.
 - Real-time factor is whole-file, offline processing on one laptop, not streaming latency.
 - The live Krisp API arm depends on the network path from this machine, the model the API serves on the day of the run, and the account's session limits.
 - The VAD simulator treats every non-target stretch as time when the agent is speaking.
+- The split path is scored offline on time-aligned streams. In a live pipeline the isolated stream can lag the raw one by the isolator's frame delay, so the VAD decision can arrive a few tens of milliseconds late.
+- The streaming check restarts each local model per chunk by running it on the chunk alone. Real streaming builds that carry model state across frames sit between the chunked and whole-file numbers.

@@ -55,3 +55,20 @@ def turn_summary(df: pd.DataFrame, by: list[str], prefix: str = "vad_") -> pd.Da
         delays = work.groupby(by, sort=False)[delay_col].mean().reset_index(drop=True)
         grouped["turn_start_delay_ms"] = 1000.0 * delays
     return grouped
+
+
+def turn_and_text_summary(df: pd.DataFrame, by: list[str]) -> pd.DataFrame:
+    """Turn-taking (per minute of non-target audio), corpus WER and bystander words per minute
+    for per-file rows that carry unprefixed turn columns (order test, streaming check)."""
+    turns = turn_summary(df, by, prefix="")
+    wer = corpus_wer(df, by)[[*by, "wer_pct"]]
+    bys = df.groupby(by, sort=False)[["bystander_words", "non_target_s"]].sum().reset_index()
+    bys["bystander_per_min"] = 60.0 * bys["bystander_words"] / bys["non_target_s"]
+    keep = [
+        *by,
+        "false_triggers_per_min",
+        "false_barge_ins_per_min",
+        "miss_pct",
+        "turn_start_delay_ms",
+    ]
+    return turns[keep].merge(wer, on=by).merge(bys[[*by, "bystander_per_min"]], on=by)

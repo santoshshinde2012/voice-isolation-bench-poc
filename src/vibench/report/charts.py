@@ -14,6 +14,7 @@ import matplotlib.pyplot as plt
 import pandas as pd
 from matplotlib import font_manager
 from matplotlib.figure import Figure
+from matplotlib.lines import Line2D
 
 from vibench.config import DownloadConfig
 from vibench.download import download_file
@@ -98,7 +99,14 @@ def grouped_bars(
     ax.set_xticks(range(len(groups)))
     ax.set_xticklabels([wrap_label((group_labels or {}).get(g, g)) for g in groups])
     ax.set_ylabel(ylabel)
-    ax.legend(frameon=False, fontsize=9)
+    # Legend under the axes so it never covers a tall bar.
+    ax.legend(
+        frameon=False,
+        fontsize=9,
+        loc="upper center",
+        bbox_to_anchor=(0.5, -0.18),
+        ncol=len(series) if len(series) <= 5 else (len(series) + 1) // 2,
+    )
     return _save(fig, path)
 
 
@@ -139,3 +147,97 @@ def speed_quality_scatter(
     ax.set_ylabel(ylabel)
     ax.legend(frameon=False, fontsize=9)
     return _save(fig, path)
+
+
+PLACEMENT_MARKERS = {"none": "s", "isolate_then_vad": "o", "vad_then_isolate": "^", "split": "*"}
+PLACEMENT_NAMES = {
+    "none": "no isolation",
+    "isolate_then_vad": "isolate, then VAD",
+    "vad_then_isolate": "VAD, then isolate",
+    "split": "split path",
+}
+
+
+def placement_tradeoff(
+    panels: Sequence[tuple[str, pd.DataFrame]], x_col: str, y_col: str, path: Path
+) -> Path:
+    """One point per enhancer and placement: false barge-ins (x) against WER (y).
+    Color = enhancer, marker = placement; lower left is better."""
+    fig, axes = plt.subplots(1, len(panels), figsize=(5.2 * len(panels), 4.6), squeeze=False)
+    for ax, (title, df) in zip(axes[0], panels, strict=True):
+        for _, row in df.iterrows():
+            enh, order = str(row["enhancer"]), str(row["order"])
+            ax.scatter(
+                row[x_col],
+                row[y_col],
+                s=150 if order == "split" else 70,
+                marker=PLACEMENT_MARKERS.get(order, "o"),
+                color=PALETTE.get(enh, "#333333"),
+                edgecolors="#222222" if order == "split" else "none",
+                linewidths=0.6,
+                zorder=3,
+            )
+        ax.set_title(title, fontsize=11, color="#475467")
+        ax.set_xlabel("False barge-ins per minute")
+        ax.set_ylabel("WER (%)")
+    enh_handles = [
+        Line2D([], [], marker="o", ls="", color=PALETTE[e], label=LABELS.get(e, e))
+        for e in PALETTE
+        if any(e in set(df["enhancer"]) for _, df in panels)
+    ]
+    place_handles = [
+        Line2D([], [], marker=m, ls="", color="#667085", label=PLACEMENT_NAMES[p])
+        for p, m in PLACEMENT_MARKERS.items()
+    ]
+    fig.legend(
+        handles=enh_handles + place_handles,
+        loc="lower center",
+        ncol=min(5, len(enh_handles) + len(place_handles)),
+        frameon=False,
+        fontsize=9,
+    )
+    fig.tight_layout(rect=(0, 0.14, 1, 1))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(path, dpi=180)
+    plt.close(fig)
+    return path
+
+
+MODE_COLORS = {
+    "whole_file": "#475467",
+    "chunked": "#F04438",
+    "chunked_context": "#12B76A",
+    "native_stream": "#D81B60",
+}
+MODE_NAMES = {
+    "whole_file": "whole file (offline)",
+    "chunked": "200 ms chunks, state restarts",
+    "chunked_context": "200 ms chunks + 1 s context",
+    "native_stream": "native stream (30 ms frames)",
+}
+
+
+def mode_bars(
+    df: pd.DataFrame, panels: Sequence[tuple[str, str]], path: Path, mode_names: dict[str, str]
+) -> Path:
+    """Grouped bars per enhancer (x) and processing mode (bars), one panel per metric."""
+    enhancers = [e for e in PALETTE if e in set(df["enhancer"])]
+    modes = [m for m in MODE_COLORS if m in set(df["mode"])]
+    width = 0.8 / max(1, len(modes))
+    fig, axes = plt.subplots(1, len(panels), figsize=(5.4 * len(panels), 4.6), squeeze=False)
+    for ax, (col, ylabel) in zip(axes[0], panels, strict=True):
+        for i, m in enumerate(modes):
+            sub = df[df["mode"] == m].set_index("enhancer")
+            vals = [float(sub[col].get(e, float("nan"))) for e in enhancers]
+            xs = [j + (i - (len(modes) - 1) / 2) * width for j in range(len(enhancers))]
+            ax.bar(xs, vals, width=width * 0.95, color=MODE_COLORS[m], label=mode_names[m])
+        ax.set_xticks(range(len(enhancers)))
+        ax.set_xticklabels([wrap_label(LABELS.get(e, e), 14) for e in enhancers])
+        ax.set_ylabel(ylabel)
+    handles, labels = axes[0][0].get_legend_handles_labels()
+    fig.legend(handles, labels, loc="lower center", ncol=len(modes), frameon=False, fontsize=9)
+    fig.tight_layout(rect=(0, 0.1, 1, 1))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(path, dpi=180)
+    plt.close(fig)
+    return path

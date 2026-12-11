@@ -14,6 +14,7 @@ from vibench.picker import snippets
 from vibench.picker.charts import tradeoff_chart
 from vibench.picker.diff import LEGEND, to_markdown
 from vibench.picker.engine import PickRun
+from vibench.picker.exporters import EXPORTERS, render_all
 from vibench.picker.models import PLACEMENT_LABELS, CostRow, RankedConfig, Ranking
 
 SUMMARY_COLUMNS = (
@@ -286,6 +287,12 @@ def render_markdown(run: PickRun, chart: str | None = None) -> str:
             snippets.python_snippet(run.plan).rstrip(),
             "```",
             "",
+            "Ready-to-drop framework code (same settings): "
+            + ", ".join(
+                f"`{e.filename}`" for e in EXPORTERS.values() if e.name in ("pipecat", "livekit")
+            )
+            + ".",
+            "",
         ]
     if run.diffs:
         legend = ", ".join(f"{k}: {v}" for k, v in LEGEND.items())
@@ -355,12 +362,9 @@ def write_run(run: PickRun, out_dir: Path) -> Path:
     if run.costs:
         _write_csv(folder / "costs.csv", [k for k, _ in COST_COLUMNS], cost_rows(run.costs))
     chart = tradeoff_chart(run.ranking.ranked, run.request.budget_ms, folder / "tradeoff.png")
-    if run.plan is not None:
-        (folder / "pipeline.yaml").write_text(snippets.to_yaml(run.plan), encoding="utf-8")
-        (folder / "pipeline.json").write_text(snippets.to_json(run.plan), encoding="utf-8")
-        (folder / "pipeline_example.py").write_text(
-            snippets.python_snippet(run.plan), encoding="utf-8"
-        )
+    exports = render_all(run.plan) if run.plan is not None else {}
+    for name, text in exports.items():
+        (folder / EXPORTERS[name].filename).write_text(text, encoding="utf-8")
     (folder / "report.md").write_text(
         render_markdown(run, chart.name if chart else None), encoding="utf-8"
     )
@@ -400,8 +404,7 @@ def write_run(run: PickRun, out_dir: Path) -> Path:
         "sweeps": sweep_rows(run),
         "costs": cost_rows(run.costs),
         "plan": snippets.plan_dict(run.plan) if run.plan else None,
-        "plan_yaml": snippets.to_yaml(run.plan) if run.plan else "",
-        "plan_python": snippets.python_snippet(run.plan) if run.plan else "",
+        "exports": exports,
         "diffs": {
             stem: [
                 {
