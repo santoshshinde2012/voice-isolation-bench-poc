@@ -40,6 +40,28 @@ describe("placeCallouts", () => {
     expect(boxesOverlap(drawn[0], drawn[1])).toBe(false);
   });
 
+  it("keeps an above-left label on the left of its point", () => {
+    const result = placeCallouts(
+      [
+        {
+          id: "rec",
+          x: 240,
+          y: 120,
+          text: "Recommended",
+          priority: 2,
+          prefer: "above-left",
+          limitRight: 300,
+        },
+      ],
+      plot,
+    );
+    const box = textBox(result[0].text, result[0].x, result[0].y, result[0].anchor);
+    expect(result[0].anchor).toBe("end");
+    expect(box.right).toBeLessThanOrEqual(240);
+    expect(box.right).toBeLessThan(300);
+    expect(box.bottom).toBeLessThan(120);
+  });
+
   it("does not let a label run past the right edge", () => {
     const result = placeCallouts(
       [{ id: "rec", x: 490, y: 40, text: "Recommended", priority: 2 }],

@@ -64,7 +64,10 @@ function Marker(props: MarkerProps) {
   const style = { fill, stroke, ["--marker-fill" as string]: fill, ["--marker-stroke" as string]: stroke };
   if (group === "recommended") {
     return (
-      <polygon className="vip-marker" points={starPoints(cx, cy, 8)} strokeWidth={1.4} style={style} />
+      <g>
+        <circle cx={cx} cy={cy} r={8} fill="#FFFFFF" stroke="none" />
+        <polygon className="vip-marker" points={starPoints(cx, cy, 9)} strokeWidth={1.5} style={style} />
+      </g>
     );
   }
   if (group === "raw") {
@@ -152,6 +155,8 @@ function ScatterPane({
   yStep,
   log,
   budget,
+  yMin = 0,
+  recommendedPrefer = "above-left",
 }: {
   points: PlotPoint[];
   xMax: number;
@@ -160,10 +165,14 @@ function ScatterPane({
   yStep: number;
   log: boolean;
   budget?: number;
+  yMin?: number;
+  recommendedPrefer?: "above-left" | "above-right";
 }) {
   const host = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   const [height, setHeight] = useState(0);
+  const [pins, setPins] = useState<Record<string, { x: number; y: number }>>({});
+  const [budgetX, setBudgetX] = useState<number | undefined>();
 
   useLayoutEffect(() => {
     const el = host.current;
@@ -171,30 +180,36 @@ function ScatterPane({
     const apply = () => {
       setWidth(el.clientWidth);
       setHeight(el.clientHeight);
+      const next: Record<string, { x: number; y: number }> = {};
+      el.querySelectorAll(".recharts-symbols").forEach((node) => {
+        const id = node.getAttribute("id");
+        const x = Number(node.getAttribute("cx"));
+        const y = Number(node.getAttribute("cy"));
+        if (id && Number.isFinite(x) && Number.isFinite(y)) next[id] = { x, y };
+      });
+      setPins((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
+      const line = el.querySelector(".recharts-reference-line-line");
+      const x1 = line ? Number(line.getAttribute("x1")) : Number.NaN;
+      setBudgetX(Number.isFinite(x1) ? x1 : undefined);
     };
     apply();
     const observer = new ResizeObserver(apply);
     observer.observe(el);
     return () => observer.disconnect();
-  }, []);
+  }, [points, yMin, yMax, xMax, log, budget]);
 
-  const plotLeft = 46;
-  const plotTop = 16;
-  const plotRight = Math.max(plotLeft + 1, width - 12);
-  const plotBottom = Math.max(plotTop + 1, height - 24);
-  const xMin = log ? 1 : 0;
-  const located = points.map((point) => {
-    const span = log ? Math.log10(xMax) - Math.log10(xMin) : xMax - xMin;
-    const xT = log
-      ? (Math.log10(Math.max(point.xPlot, xMin)) - Math.log10(xMin)) / span
-      : point.xPlot / xMax;
-    const yT = point.yPlot / yMax;
-    return {
-      point,
-      x: plotLeft + xT * (plotRight - plotLeft),
-      y: plotBottom - yT * (plotBottom - plotTop),
-    };
+  const located = points.flatMap((point) => {
+    const pin = pins[point.id];
+    return pin ? [{ point, x: pin.x, y: pin.y }] : [];
   });
+  const paintOrder: Record<Group, number> = {
+    excluded: 0,
+    local: 1,
+    cloud: 2,
+    raw: 3,
+    recommended: 4,
+  };
+  const painted = [...located].sort((a, b) => paintOrder[a.point.group] - paintOrder[b.point.group]);
   const anchors: Anchor[] = [];
   for (const item of located) {
     const recommended = item.point.group === "recommended";
@@ -206,6 +221,8 @@ function ScatterPane({
       y: item.y,
       text: recommended ? "Recommended" : "Raw",
       priority: recommended ? 2 : 1,
+      prefer: recommended ? recommendedPrefer : undefined,
+      limitRight: recommended ? budgetX : undefined,
     });
   }
   const callouts =
@@ -244,7 +261,8 @@ function ScatterPane({
           <YAxis
             type="number"
             dataKey="yPlot"
-            domain={[0, yMax]}
+            domain={[yMin, yMax]}
+            allowDataOverflow
             ticks={ticks(yMax, yStep)}
             width={42}
             tick={tickStyle}
@@ -257,7 +275,7 @@ function ScatterPane({
       </ResponsiveContainer>
       <svg className="pointer-events-none absolute inset-0 h-full w-full overflow-visible">
         {width > 40
-          ? located.map((item) => <Marker key={item.point.id} cx={item.x} cy={item.y} payload={item.point} />)
+          ? painted.map((item) => <Marker key={item.point.id} cx={item.x} cy={item.y} payload={item.point} />)
           : null}
         {callouts.map((item) => (
           <g key={item.id}>
@@ -373,7 +391,16 @@ export function TradeoffCharts({
         <ScatterPane points={latency} xMax={xLatency} yMax={yWer} xStep={100} yStep={10} log budget={voiceBudgetMs} />
       </ChartFrame>
       <ChartFrame title="Bystander words vs false barge-ins" subtitle="Y: bystander words/min · X: false barge-ins/min">
-        <ScatterPane points={quality} xMax={xFbi} yMax={yBy} xStep={1} yStep={yBy > 30 ? 10 : 5} log={false} />
+        <ScatterPane
+          points={quality}
+          xMax={xFbi}
+          yMax={yBy}
+          xStep={1}
+          yStep={yBy > 30 ? 10 : 5}
+          log={false}
+          yMin={-8}
+          recommendedPrefer="above-right"
+        />
       </ChartFrame>
     </div>
   );
