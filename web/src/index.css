@@ -1,0 +1,92 @@
+@import "tailwindcss";
+@import "@fontsource/inter/400.css";
+@import "@fontsource/inter/500.css";
+@import "@fontsource/inter/600.css";
+@import "@fontsource/inter/700.css";
+
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --color-navy: #0f3f7d;
+  --color-navy-deep: #0a2e5c;
+  --color-ink: #0f172a;
+  --color-body: #475569;
+  --color-muted: #64748b;
+  --color-line: #e2e8f0;
+  --color-surface: #f8fafc;
+  --color-teal: #0d9488;
+  --color-canvas: #ffffff;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: #ffffff;
+  color: #0f172a;
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum";
+}
+
+button:focus-visible,
+select:focus-visible,
+input:focus-visible,
+a:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(15, 63, 125, 0.18);
+}
+
+.tok {
+  border-radius: 4px;
+  padding: 0 3px;
+  margin: 0 1px;
+}
+.tok-ok {
+  color: #0f172a;
+}
+.tok-missing {
+  background: #fee2e2;
+  color: #991b1b;
+  text-decoration: line-through;
+}
+.tok-wrong,
+.tok-extra {
+  background: #fef3c7;
+  color: #92400e;
+}
+.tok-bystander {
+  background: #ccfbf1;
+  color: #115e59;
+  font-weight: 600;
+}
+.tok-hallucination {
+  background: #eff6ff;
+  color: #0f3f7d;
+  font-weight: 600;
+}
+
+@keyframes gauge-draw {
+  from {
+    stroke-dashoffset: var(--gauge-circ);
+  }
+}
+
+.gauge-arc {
+  transform: rotate(-90deg);
+  transform-origin: 42px 42px;
+  animation: gauge-draw 700ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gauge-arc {
+    animation: none;
+  }
+}

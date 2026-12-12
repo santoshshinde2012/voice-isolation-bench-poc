@@ -121,7 +121,7 @@ def cmd_pick(
 
 
 def cmd_app(service: PickerService, host: str, port: int) -> int:
-    from vibench.app.gradio_app import launch
+    from vibench.app.web.server import serve
 
-    launch(service, host, port)
+    serve(service, host, port)
     return 0

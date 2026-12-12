@@ -73,7 +73,7 @@ make check      # ruff, mypy, pytest
 make data       # download and build both audio sets (resumable)
 make bench      # run the benchmark (resumable; rerun to continue)
 make report     # summaries, charts and outputs/report.md
-make app        # picker web app on http://127.0.0.1:7861
+make app        # build the static UI if needed, then serve it on http://127.0.0.1:7861
 make pick INPUT=my_calls BUDGET=100 SCENARIO=phone   # picker on your own recordings
 make help       # every target
 ```
@@ -213,13 +213,29 @@ transcriber and metric plugins.
 **Use it**
 
 ```bash
-make setup                                   # includes gradio and websockets
+make setup                                   # Python 3.11 venv and pinned dependencies
+cd web && npm install && npm test            # picker UI typecheck, unit tests, and production build
+make app                                     # http://127.0.0.1:7861
 .venv/bin/python -m vibench pick --input my_calls/ --budget-ms 100 --scenario call_center
-.venv/bin/python -m vibench app              # http://127.0.0.1:7861
 ```
 
+The picker UI is a static web app (React, Vite, Tailwind) served by a thin Starlette
+process. `make app` builds `web/dist` and listens on port 7861. The page talks to
+`/api/*` for saved runs, uploads, quick samples, audio playback, and downloads.
+
+The same bundle also runs with no Python process. `web/public/demo` is a saved run
+exported as JSON. Open it with:
+
+```bash
+cd web && npm run build && npm run preview
+```
+
+If `/api/health` does not answer, the page loads that demo by itself. Set
+`VITE_DATA_MODE=live` or `VITE_DATA_MODE=static` to force one mode. The shipped demo
+replays saved measurements and does not call the Krisp API.
+
 `--transcripts refs.json` (file name to text) and `--scenario any|phone|call_center|open_office`
-are optional. In the app, `?run=<run id>` opens a saved run.
+are optional. In the app, pick a saved run from the header or the left rail.
 
 **Diagnostics, presets and exports**
 
@@ -342,8 +358,8 @@ src/vibench/picker/demo.py            demo presets (mixed, Krisp only, telephony
 src/vibench/picker/report.py          report.md, CSVs, run.json, playback audio
 src/vibench/picker/service.py         use-case layer shared by CLI and app
 src/vibench/picker/factory.py         composition root (options, models, dataset)
-src/vibench/app/gradio_app.py         the web UI (layout and wiring)
-src/vibench/app/views.py              pure HTML and table rendering for the UI
+src/vibench/app/web/                  JSON API and static host (Starlette)
+web/                                  React picker UI (Vite, Tailwind, Recharts)
 ```
 
 ## Results summary

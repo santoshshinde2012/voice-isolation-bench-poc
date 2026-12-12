@@ -1,0 +1,1395 @@
+{
+  "id": "enterprise-demo",
+  "created": "2026-12-08T14:30:00Z",
+  "scenario": "phone",
+  "budgetMs": 100,
+  "voiceBudgetMs": 300,
+  "telephonyCheck": true,
+  "monthlyHours": 1000,
+  "fileCount": 18,
+  "headline": "Krisp Voice Isolation on the split path leads this set.",
+  "reasons": [
+    "Word error is 11.8% versus 28.6% on raw audio.",
+    "False barge-ins fall from 3.58 per minute to 0.16.",
+    "Bystander words fall from 46.4 per minute to 0.2.",
+    "The split path keeps that barge-in gain and still gives speech-to-text the raw caller audio."
+  ],
+  "caveats": [
+    "18 recordings. Treat a gap of one or two word-error points as noise.",
+    "This demo replays saved measurements. It does not call the Krisp API.",
+    "Monthly figures use public list prices and a planning peak factor. They are estimates, not quotes."
+  ],
+  "findings": [
+    {
+      "level": "warn",
+      "code": "network",
+      "title": "India path exceeds 300 ms",
+      "text": "Krisp cloud adds about 300 ms of network round trip on the India-to-US profile. The on-prem SDK stays under the line."
+    },
+    {
+      "level": "info",
+      "code": "sample_size",
+      "title": "Small sample (18 files)",
+      "text": "A point or two of word error on 18 files can be noise. Compare options inside this run, not against another paper."
+    },
+    {
+      "level": "info",
+      "code": "placement",
+      "title": "Split path",
+      "text": "The voice detector hears isolated audio. Speech-to-text keeps the original caller audio, so isolation artifacts do not cost words."
+    },
+    {
+      "level": "ok",
+      "code": "telephony",
+      "title": "Keep isolation on 8 kHz calls",
+      "text": "On the simulated G.711 channel the split path still cuts false barge-ins and does not give the word error back. Do not bypass isolation for this set."
+    },
+    {
+      "level": "ok",
+      "code": "onset",
+      "title": "Turn onsets intact",
+      "text": "The recommended option does not clip the first 150 ms of a turn. Speech padding can stay where it is."
+    }
+  ],
+  "insightPills": [
+    {
+      "level": "warn",
+      "code": "network",
+      "title": "India path exceeds 300 ms",
+      "text": "Krisp cloud adds about 300 ms of network round trip on the India-to-US profile. The on-prem SDK stays under the line."
+    },
+    {
+      "level": "info",
+      "code": "sample_size",
+      "title": "Small sample (18 files)",
+      "text": "A point or two of word error on 18 files can be noise. Compare options inside this run, not against another paper."
+    },
+    {
+      "level": "info",
+      "code": "placement",
+      "title": "Split path",
+      "text": "The voice detector hears isolated audio. Speech-to-text keeps the original caller audio, so isolation artifacts do not cost words."
+    }
+  ],
+  "hero": {
+    "label": "Krisp Voice Isolation",
+    "placementLabel": "Split path",
+    "meaning": "The voice detector hears isolated audio. Speech-to-text hears the original caller audio.",
+    "score": 0.912,
+    "meta": "18 files · phone · budget 100 ms · 8 kHz check on"
+  },
+  "kpis": [
+    {
+      "label": "WER",
+      "value": "11.8",
+      "unit": "%",
+      "delta": "↓ vs 28.6% raw",
+      "tone": "good"
+    },
+    {
+      "label": "False barge-ins",
+      "value": "0.16",
+      "unit": "/ min",
+      "delta": "↓ vs 3.58 raw",
+      "tone": "good"
+    },
+    {
+      "label": "Bystander words",
+      "value": "0.2",
+      "unit": "/ min",
+      "delta": "↓ vs 46.4 raw",
+      "tone": "good"
+    },
+    {
+      "label": "Added latency",
+      "value": "45",
+      "unit": "ms",
+      "delta": "Within 100 ms budget",
+      "tone": "good"
+    }
+  ],
+  "points": [
+    {
+      "id": "krisp/split",
+      "option": "krisp",
+      "label": "Krisp Voice Isolation",
+      "placement": "split",
+      "placementLabel": "Split path",
+      "group": "recommended",
+      "werPct": 11.8,
+      "latencyMs": 45,
+      "bystanderPerMin": 0.2,
+      "falseBargeInsPerMin": 0.16,
+      "score": 0.912,
+      "rank": 1,
+      "excludedReason": null,
+      "latencyChart": true,
+      "qualityChart": true
+    },
+    {
+      "id": "krisp/isolate_then_vad",
+      "option": "krisp",
+      "label": "Krisp Voice Isolation",
+      "placement": "isolate_then_vad",
+      "placementLabel": "Isolate → VAD",
+      "group": "cloud",
+      "werPct": 12.4,
+      "latencyMs": 45,
+      "bystanderPerMin": 0.7,
+      "falseBargeInsPerMin": 0.16,
+      "score": 0.874,
+      "rank": 2,
+      "excludedReason": null,
+      "latencyChart": true,
+      "qualityChart": true
+    },
+    {
+      "id": "krisp/vad_then_isolate",
+      "option": "krisp",
+      "label": "Krisp Voice Isolation",
+      "placement": "vad_then_isolate",
+      "placementLabel": "VAD → Isolate",
+      "group": "cloud",
+      "werPct": 12,
+      "latencyMs": 45,
+      "bystanderPerMin": 0.5,
+      "falseBargeInsPerMin": 3.58,
+      "score": 0.701,
+      "rank": 3,
+      "excludedReason": null,
+      "latencyChart": true,
+      "qualityChart": true
+    },
+    {
+      "id": "deepfilternet/split",
+      "option": "deepfilternet",
+      "label": "DeepFilterNet3",
+      "placement": "split",
+      "placementLabel": "Split path",
+      "group": "local",
+      "werPct": 23.3,
+      "latencyMs": 42,
+      "bystanderPerMin": 34.8,
+      "falseBargeInsPerMin": 1.79,
+      "score": 0.642,
+      "rank": 4,
+      "excludedReason": null,
+      "latencyChart": true,
+      "qualityChart": true
+    },
+    {
+      "id": "rnnoise/split",
+      "option": "rnnoise",
+      "label": "RNNoise",
+      "placement": "split",
+      "placementLabel": "Split path",
+      "group": "local",
+      "werPct": 24.7,
+      "latencyMs": 22,
+      "bystanderPerMin": 30.7,
+      "falseBargeInsPerMin": 1.46,
+      "score": 0.618,
+      "rank": 5,
+      "excludedReason": null,
+      "latencyChart": true,
+      "qualityChart": true
+    },
+    {
+      "id": "deepfilternet/isolate_then_vad",
+      "option": "deepfilternet",
+      "label": "DeepFilterNet3",
+      "placement": "isolate_then_vad",
+      "placementLabel": "Isolate → VAD",
+      "group": "local",
+      "werPct": 24,
+      "latencyMs": 42,
+      "bystanderPerMin": 33.7,
+      "falseBargeInsPerMin": 1.79,
+      "score": 0.59,
+      "rank": 6,
+      "excludedReason": null,
+      "latencyChart": true,
+      "qualityChart": true
+    },
+    {
+      "id": "rnnoise/isolate_then_vad",
+      "option": "rnnoise",
+      "label": "RNNoise",
+      "placement": "isolate_then_vad",
+      "placementLabel": "Isolate → VAD",
+      "group": "local",
+      "werPct": 25.6,
+      "latencyMs": 22,
+      "bystanderPerMin": 20.5,
+      "falseBargeInsPerMin": 1.46,
+      "score": 0.571,
+      "rank": 7,
+      "excludedReason": null,
+      "latencyChart": true,
+      "qualityChart": true
+    },
+    {
+      "id": "deepfilternet/vad_then_isolate",
+      "option": "deepfilternet",
+      "label": "DeepFilterNet3",
+      "placement": "vad_then_isolate",
+      "placementLabel": "VAD → Isolate",
+      "group": "local",
+      "werPct": 25.5,
+      "latencyMs": 42,
+      "bystanderPerMin": 38,
+      "falseBargeInsPerMin": 3.58,
+      "score": 0.498,
+      "rank": 8,
+      "excludedReason": null,
+      "latencyChart": true,
+      "qualityChart": true
+    },
+    {
+      "id": "rnnoise/vad_then_isolate",
+      "option": "rnnoise",
+      "label": "RNNoise",
+      "placement": "vad_then_isolate",
+      "placementLabel": "VAD → Isolate",
+      "group": "local",
+      "werPct": 25,
+      "latencyMs": 22,
+      "bystanderPerMin": 19.5,
+      "falseBargeInsPerMin": 3.58,
+      "score": 0.476,
+      "rank": 9,
+      "excludedReason": null,
+      "latencyChart": true,
+      "qualityChart": true
+    },
+    {
+      "id": "raw/none",
+      "option": "raw",
+      "label": "Raw",
+      "placement": "none",
+      "placementLabel": "No isolation",
+      "group": "raw",
+      "werPct": 28.6,
+      "latencyMs": 0,
+      "bystanderPerMin": 46.4,
+      "falseBargeInsPerMin": 3.58,
+      "score": 0.412,
+      "rank": 10,
+      "excludedReason": null,
+      "latencyChart": true,
+      "qualityChart": true
+    },
+    {
+      "id": "noisereduce/split",
+      "option": "noisereduce",
+      "label": "noisereduce",
+      "placement": "split",
+      "placementLabel": "Split path",
+      "group": "excluded",
+      "werPct": 27.1,
+      "latencyMs": 2012,
+      "bystanderPerMin": 41.2,
+      "falseBargeInsPerMin": 2.4,
+      "score": null,
+      "rank": null,
+      "excludedReason": "over the latency budget: est. 2012 ms > 100 ms",
+      "latencyChart": false,
+      "qualityChart": true
+    }
+  ],
+  "rows": [
+    {
+      "rank": "1",
+      "option": "krisp",
+      "label": "Krisp Voice Isolation",
+      "placement": "split",
+      "placementLabel": "Split path",
+      "group": "recommended",
+      "score": "0.912",
+      "werPct": "11.8",
+      "bystanderPerMin": "0.2",
+      "falseBargeInsPerMin": "0.16",
+      "falseTriggersPerMin": "0.40",
+      "missPct": "7.5",
+      "turnDelayMs": "113",
+      "shortTurnDropPct": "1.8",
+      "onsetLossDb": "0.4",
+      "hallucPerMin": "0.1",
+      "digitalSilencePct": "0.2",
+      "rtf": "",
+      "latencyMs": "45",
+      "excludedReason": ""
+    },
+    {
+      "rank": "2",
+      "option": "krisp",
+      "label": "Krisp Voice Isolation",
+      "placement": "isolate_then_vad",
+      "placementLabel": "Isolate → VAD",
+      "group": "cloud",
+      "score": "0.874",
+      "werPct": "12.4",
+      "bystanderPerMin": "0.7",
+      "falseBargeInsPerMin": "0.16",
+      "falseTriggersPerMin": "0.42",
+      "missPct": "7.5",
+      "turnDelayMs": "113",
+      "shortTurnDropPct": "2.1",
+      "onsetLossDb": "0.6",
+      "hallucPerMin": "0.1",
+      "digitalSilencePct": "0.3",
+      "rtf": "",
+      "latencyMs": "45",
+      "excludedReason": ""
+    },
+    {
+      "rank": "3",
+      "option": "krisp",
+      "label": "Krisp Voice Isolation",
+      "placement": "vad_then_isolate",
+      "placementLabel": "VAD → Isolate",
+      "group": "cloud",
+      "score": "0.701",
+      "werPct": "12.0",
+      "bystanderPerMin": "0.5",
+      "falseBargeInsPerMin": "3.58",
+      "falseTriggersPerMin": "3.90",
+      "missPct": "5.9",
+      "turnDelayMs": "85",
+      "shortTurnDropPct": "1.2",
+      "onsetLossDb": "0.5",
+      "hallucPerMin": "0.2",
+      "digitalSilencePct": "0.3",
+      "rtf": "",
+      "latencyMs": "45",
+      "excludedReason": ""
+    },
+    {
+      "rank": "4",
+      "option": "deepfilternet",
+      "label": "DeepFilterNet3",
+      "placement": "split",
+      "placementLabel": "Split path",
+      "group": "local",
+      "score": "0.642",
+      "werPct": "23.3",
+      "bystanderPerMin": "34.8",
+      "falseBargeInsPerMin": "1.79",
+      "falseTriggersPerMin": "2.10",
+      "missPct": "7.9",
+      "turnDelayMs": "134",
+      "shortTurnDropPct": "4.4",
+      "onsetLossDb": "1.8",
+      "hallucPerMin": "0.8",
+      "digitalSilencePct": "1.1",
+      "rtf": "0.064",
+      "latencyMs": "42",
+      "excludedReason": ""
+    },
+    {
+      "rank": "5",
+      "option": "rnnoise",
+      "label": "RNNoise",
+      "placement": "split",
+      "placementLabel": "Split path",
+      "group": "local",
+      "score": "0.618",
+      "werPct": "24.7",
+      "bystanderPerMin": "30.7",
+      "falseBargeInsPerMin": "1.46",
+      "falseTriggersPerMin": "1.90",
+      "missPct": "12.4",
+      "turnDelayMs": "144",
+      "shortTurnDropPct": "6.2",
+      "onsetLossDb": "2.4",
+      "hallucPerMin": "0.6",
+      "digitalSilencePct": "0.8",
+      "rtf": "0.073",
+      "latencyMs": "22",
+      "excludedReason": ""
+    },
+    {
+      "rank": "6",
+      "option": "deepfilternet",
+      "label": "DeepFilterNet3",
+      "placement": "isolate_then_vad",
+      "placementLabel": "Isolate → VAD",
+      "group": "local",
+      "score": "0.590",
+      "werPct": "24.0",
+      "bystanderPerMin": "33.7",
+      "falseBargeInsPerMin": "1.79",
+      "falseTriggersPerMin": "2.10",
+      "missPct": "7.9",
+      "turnDelayMs": "134",
+      "shortTurnDropPct": "4.6",
+      "onsetLossDb": "2.1",
+      "hallucPerMin": "0.9",
+      "digitalSilencePct": "1.2",
+      "rtf": "0.064",
+      "latencyMs": "42",
+      "excludedReason": ""
+    },
+    {
+      "rank": "7",
+      "option": "rnnoise",
+      "label": "RNNoise",
+      "placement": "isolate_then_vad",
+      "placementLabel": "Isolate → VAD",
+      "group": "local",
+      "score": "0.571",
+      "werPct": "25.6",
+      "bystanderPerMin": "20.5",
+      "falseBargeInsPerMin": "1.46",
+      "falseTriggersPerMin": "1.88",
+      "missPct": "12.4",
+      "turnDelayMs": "144",
+      "shortTurnDropPct": "6.8",
+      "onsetLossDb": "2.6",
+      "hallucPerMin": "0.7",
+      "digitalSilencePct": "0.9",
+      "rtf": "0.073",
+      "latencyMs": "22",
+      "excludedReason": ""
+    },
+    {
+      "rank": "8",
+      "option": "deepfilternet",
+      "label": "DeepFilterNet3",
+      "placement": "vad_then_isolate",
+      "placementLabel": "VAD → Isolate",
+      "group": "local",
+      "score": "0.498",
+      "werPct": "25.5",
+      "bystanderPerMin": "38.0",
+      "falseBargeInsPerMin": "3.58",
+      "falseTriggersPerMin": "4.10",
+      "missPct": "5.9",
+      "turnDelayMs": "85",
+      "shortTurnDropPct": "3.1",
+      "onsetLossDb": "1.6",
+      "hallucPerMin": "1.1",
+      "digitalSilencePct": "1.4",
+      "rtf": "0.064",
+      "latencyMs": "42",
+      "excludedReason": ""
+    },
+    {
+      "rank": "9",
+      "option": "rnnoise",
+      "label": "RNNoise",
+      "placement": "vad_then_isolate",
+      "placementLabel": "VAD → Isolate",
+      "group": "local",
+      "score": "0.476",
+      "werPct": "25.0",
+      "bystanderPerMin": "19.5",
+      "falseBargeInsPerMin": "3.58",
+      "falseTriggersPerMin": "3.80",
+      "missPct": "5.9",
+      "turnDelayMs": "85",
+      "shortTurnDropPct": "3.4",
+      "onsetLossDb": "1.9",
+      "hallucPerMin": "0.8",
+      "digitalSilencePct": "1.0",
+      "rtf": "0.073",
+      "latencyMs": "22",
+      "excludedReason": ""
+    },
+    {
+      "rank": "10",
+      "option": "raw",
+      "label": "Raw",
+      "placement": "none",
+      "placementLabel": "No isolation",
+      "group": "raw",
+      "score": "0.412",
+      "werPct": "28.6",
+      "bystanderPerMin": "46.4",
+      "falseBargeInsPerMin": "3.58",
+      "falseTriggersPerMin": "4.20",
+      "missPct": "5.9",
+      "turnDelayMs": "85",
+      "shortTurnDropPct": "0.4",
+      "onsetLossDb": "",
+      "hallucPerMin": "1.4",
+      "digitalSilencePct": "0.0",
+      "rtf": "0.000",
+      "latencyMs": "0",
+      "excludedReason": ""
+    },
+    {
+      "rank": "",
+      "option": "noisereduce",
+      "label": "noisereduce",
+      "placement": "split",
+      "placementLabel": "Split path",
+      "group": "excluded",
+      "score": "",
+      "werPct": "27.1",
+      "bystanderPerMin": "41.2",
+      "falseBargeInsPerMin": "2.40",
+      "falseTriggersPerMin": "2.80",
+      "missPct": "9.4",
+      "turnDelayMs": "160",
+      "shortTurnDropPct": "5.1",
+      "onsetLossDb": "3.2",
+      "hallucPerMin": "0.4",
+      "digitalSilencePct": "2.4",
+      "rtf": "0.007",
+      "latencyMs": "2012",
+      "excludedReason": "over the latency budget: est. 2012 ms > 100 ms"
+    }
+  ],
+  "scorecards": [
+    {
+      "deployment": "rnnoise",
+      "label": "RNNoise (local)",
+      "recommended": false,
+      "overall": "conditional",
+      "dims": [
+        {
+          "name": "Quality",
+          "status": "conditional",
+          "note": "WER 24.7% on the split path, better barge-ins than raw, behind Krisp"
+        },
+        {
+          "name": "Latency",
+          "status": "pass",
+          "note": "22 ms added, inside 300 ms"
+        },
+        {
+          "name": "Scale and cost",
+          "status": "pass",
+          "note": "About 0.30 vCPU at peak for 1,000 audio hours. No per-hour fee."
+        },
+        {
+          "name": "Compliance",
+          "status": "pass",
+          "note": "Audio stays on your machines"
+        },
+        {
+          "name": "Reliability",
+          "status": "pass",
+          "note": "In-process. No network dependency."
+        },
+        {
+          "name": "Integration",
+          "status": "pass",
+          "note": "Ships as a local filter in Pipecat and a frame processor in LiveKit"
+        }
+      ]
+    },
+    {
+      "deployment": "deepfilternet",
+      "label": "DeepFilterNet3 (local)",
+      "recommended": false,
+      "overall": "conditional",
+      "dims": [
+        {
+          "name": "Quality",
+          "status": "conditional",
+          "note": "WER 23.3% on the split path. Bystander words stay high versus Krisp."
+        },
+        {
+          "name": "Latency",
+          "status": "pass",
+          "note": "42 ms added, inside 300 ms"
+        },
+        {
+          "name": "Scale and cost",
+          "status": "pass",
+          "note": "About 0.26 vCPU at peak for 1,000 audio hours. No per-hour fee."
+        },
+        {
+          "name": "Compliance",
+          "status": "pass",
+          "note": "Audio stays on your machines"
+        },
+        {
+          "name": "Reliability",
+          "status": "pass",
+          "note": "In-process. No network dependency."
+        },
+        {
+          "name": "Integration",
+          "status": "conditional",
+          "note": "No first-party Pipecat filter. The export leaves a clear placeholder."
+        }
+      ]
+    },
+    {
+      "deployment": "krisp_sdk",
+      "label": "Krisp on-prem SDK",
+      "recommended": true,
+      "overall": "pass",
+      "dims": [
+        {
+          "name": "Quality",
+          "status": "pass",
+          "note": "Same split-path result as the cached Krisp output: 11.8% WER, 0.16 false barge-ins/min"
+        },
+        {
+          "name": "Latency",
+          "status": "pass",
+          "note": "15 ms algorithmic delay, no network hop"
+        },
+        {
+          "name": "Scale and cost",
+          "status": "pass",
+          "note": "On-prem cores only. Price is an enterprise quote, not a list rate."
+        },
+        {
+          "name": "Compliance",
+          "status": "pass",
+          "note": "Audio stays in your environment for HIPAA and zero egress"
+        },
+        {
+          "name": "Reliability",
+          "status": "pass",
+          "note": "No cloud dependency on the media path"
+        },
+        {
+          "name": "Integration",
+          "status": "pass",
+          "note": "Native hooks in Pipecat and LiveKit, plus the split-path wiring"
+        }
+      ]
+    },
+    {
+      "deployment": "krisp_cloud",
+      "label": "Krisp cloud API",
+      "recommended": false,
+      "overall": "fail",
+      "dims": [
+        {
+          "name": "Quality",
+          "status": "pass",
+          "note": "11.8% WER and 0.16 false barge-ins/min on the split path"
+        },
+        {
+          "name": "Latency",
+          "status": "conditional",
+          "note": "345 ms p95 from India to the US region. Inside 500 ms, over 300 ms."
+        },
+        {
+          "name": "Scale and cost",
+          "status": "conditional",
+          "note": "List price about $180 / month at 1,000 audio hours. Not a quote."
+        },
+        {
+          "name": "Compliance",
+          "status": "fail",
+          "note": "Audio leaves your network, so zero egress fails. HIPAA needs a signed BAA."
+        },
+        {
+          "name": "Reliability",
+          "status": "conditional",
+          "note": "Depends on the vendor path. Pair with a local fallback."
+        },
+        {
+          "name": "Integration",
+          "status": "pass",
+          "note": "WebSocket API. The export wires the recommended placement."
+        }
+      ]
+    }
+  ],
+  "readinessHeadline": "Best fit: Krisp on-prem SDK. It keeps audio in your environment and stays inside the 300 ms budget. Krisp cloud is over that budget on the India network profile and fails zero egress.",
+  "complianceNote": "Compliance: HIPAA, Air-gapped / zero audio egress · Network: Agent hosted in India, API in the US",
+  "latencyBars": [
+    {
+      "label": "RNNoise",
+      "algorithmicMs": 20,
+      "computeP95Ms": 1.5,
+      "networkP95Ms": 0,
+      "totalP95Ms": 21.5,
+      "verdict": "pass"
+    },
+    {
+      "label": "DeepFilter",
+      "algorithmicMs": 40,
+      "computeP95Ms": 2.6,
+      "networkP95Ms": 0,
+      "totalP95Ms": 42.6,
+      "verdict": "pass"
+    },
+    {
+      "label": "Krisp SDK",
+      "algorithmicMs": 15,
+      "computeP95Ms": 0.4,
+      "networkP95Ms": 0,
+      "totalP95Ms": 15.4,
+      "verdict": "pass"
+    },
+    {
+      "label": "Krisp cloud",
+      "algorithmicMs": 45,
+      "computeP95Ms": 0,
+      "networkP95Ms": 300,
+      "totalP95Ms": 345,
+      "verdict": "conditional"
+    }
+  ],
+  "latencyDetail": [
+    {
+      "label": "RNNoise",
+      "algorithmicMs": "20",
+      "computeP95Ms": "1.5",
+      "networkP95Ms": "0",
+      "totalP50Ms": "20",
+      "totalP95Ms": "22",
+      "share": "7% of 300 ms, 4% of 500 ms",
+      "verdict": "Pass"
+    },
+    {
+      "label": "DeepFilter",
+      "algorithmicMs": "40",
+      "computeP95Ms": "2.6",
+      "networkP95Ms": "0",
+      "totalP50Ms": "41",
+      "totalP95Ms": "43",
+      "share": "14% of 300 ms, 9% of 500 ms",
+      "verdict": "Pass"
+    },
+    {
+      "label": "Krisp SDK",
+      "algorithmicMs": "15",
+      "computeP95Ms": "0.4",
+      "networkP95Ms": "0",
+      "totalP50Ms": "13",
+      "totalP95Ms": "15",
+      "share": "5% of 300 ms, 3% of 500 ms",
+      "verdict": "Pass"
+    },
+    {
+      "label": "Krisp cloud",
+      "algorithmicMs": "45",
+      "computeP95Ms": "0.0",
+      "networkP95Ms": "300",
+      "totalP50Ms": "343",
+      "totalP95Ms": "345",
+      "share": "115% of 300 ms, 69% of 500 ms",
+      "verdict": "Conditional"
+    }
+  ],
+  "capacity": [
+    {
+      "label": "RNNoise (local)",
+      "rtfP50": "0.0733",
+      "streamsPerCore": "10",
+      "minutes": "100,000",
+      "peakStreams": "6.8",
+      "cores": "0.7",
+      "usdPerMonth": "$23",
+      "basis": "measured RTF x $32.60 / vCPU-month"
+    },
+    {
+      "label": "RNNoise (local)",
+      "rtfP50": "0.0733",
+      "streamsPerCore": "10",
+      "minutes": "1,000,000",
+      "peakStreams": "68.5",
+      "cores": "7.1",
+      "usdPerMonth": "$232",
+      "basis": "measured RTF x $32.60 / vCPU-month"
+    },
+    {
+      "label": "DeepFilterNet3 (local)",
+      "rtfP50": "0.0638",
+      "streamsPerCore": "11",
+      "minutes": "100,000",
+      "peakStreams": "6.8",
+      "cores": "0.6",
+      "usdPerMonth": "$20",
+      "basis": "measured RTF x $32.60 / vCPU-month"
+    },
+    {
+      "label": "DeepFilterNet3 (local)",
+      "rtfP50": "0.0638",
+      "streamsPerCore": "11",
+      "minutes": "1,000,000",
+      "peakStreams": "68.5",
+      "cores": "6.3",
+      "usdPerMonth": "$205",
+      "basis": "measured RTF x $32.60 / vCPU-month"
+    },
+    {
+      "label": "Krisp on-prem SDK",
+      "rtfP50": "0.0200",
+      "streamsPerCore": "35",
+      "minutes": "100,000",
+      "peakStreams": "6.8",
+      "cores": "0.2",
+      "usdPerMonth": "$7",
+      "basis": "planning RTF. License is an enterprise quote."
+    },
+    {
+      "label": "Krisp on-prem SDK",
+      "rtfP50": "0.0200",
+      "streamsPerCore": "35",
+      "minutes": "1,000,000",
+      "peakStreams": "68.5",
+      "cores": "2.0",
+      "usdPerMonth": "$64",
+      "basis": "planning RTF. License is an enterprise quote."
+    },
+    {
+      "label": "Krisp cloud API",
+      "rtfP50": "n/a",
+      "streamsPerCore": "n/a",
+      "minutes": "100,000",
+      "peakStreams": "6.8",
+      "cores": "n/a",
+      "usdPerMonth": "$300",
+      "basis": "list price $0.18 / audio hour. No CPU on your side."
+    },
+    {
+      "label": "Krisp cloud API",
+      "rtfP50": "n/a",
+      "streamsPerCore": "n/a",
+      "minutes": "1,000,000",
+      "peakStreams": "68.5",
+      "cores": "n/a",
+      "usdPerMonth": "$2,000",
+      "basis": "list price $0.18 / audio hour. No CPU on your side."
+    }
+  ],
+  "complianceRows": [
+    {
+      "label": "RNNoise (local)",
+      "cells": [
+        {
+          "name": "hipaa",
+          "label": "HIPAA",
+          "status": "pass",
+          "note": "Audio stays in your environment"
+        },
+        {
+          "name": "pci_dss",
+          "label": "PCI-DSS",
+          "status": "pass",
+          "note": "Spoken card data never leaves your PCI scope"
+        },
+        {
+          "name": "gdpr_eu_residency",
+          "label": "GDPR / EU data residency",
+          "status": "pass",
+          "note": "Processing stays on hosts you place in the EU"
+        },
+        {
+          "name": "zero_egress",
+          "label": "Air-gapped / zero audio egress",
+          "status": "pass",
+          "note": "No audio leaves the machine"
+        },
+        {
+          "name": "soc2",
+          "label": "SOC 2",
+          "status": "conditional",
+          "note": "You own the control. There is no vendor report to inherit."
+        }
+      ]
+    },
+    {
+      "label": "DeepFilterNet3 (local)",
+      "cells": [
+        {
+          "name": "hipaa",
+          "label": "HIPAA",
+          "status": "pass",
+          "note": "Audio stays in your environment"
+        },
+        {
+          "name": "pci_dss",
+          "label": "PCI-DSS",
+          "status": "pass",
+          "note": "Spoken card data never leaves your PCI scope"
+        },
+        {
+          "name": "gdpr_eu_residency",
+          "label": "GDPR / EU data residency",
+          "status": "pass",
+          "note": "Processing stays on hosts you place in the EU"
+        },
+        {
+          "name": "zero_egress",
+          "label": "Air-gapped / zero audio egress",
+          "status": "pass",
+          "note": "No audio leaves the machine"
+        },
+        {
+          "name": "soc2",
+          "label": "SOC 2",
+          "status": "conditional",
+          "note": "You own the control. There is no vendor report to inherit."
+        }
+      ]
+    },
+    {
+      "label": "Krisp on-prem SDK",
+      "cells": [
+        {
+          "name": "hipaa",
+          "label": "HIPAA",
+          "status": "pass",
+          "note": "Audio stays in your environment"
+        },
+        {
+          "name": "pci_dss",
+          "label": "PCI-DSS",
+          "status": "pass",
+          "note": "Spoken card data never leaves your PCI scope"
+        },
+        {
+          "name": "gdpr_eu_residency",
+          "label": "GDPR / EU data residency",
+          "status": "pass",
+          "note": "The SDK runs in the region you choose"
+        },
+        {
+          "name": "zero_egress",
+          "label": "Air-gapped / zero audio egress",
+          "status": "pass",
+          "note": "Media stays on your network"
+        },
+        {
+          "name": "soc2",
+          "label": "SOC 2",
+          "status": "conditional",
+          "note": "Confirm the vendor report covers the on-prem build you deploy"
+        }
+      ]
+    },
+    {
+      "label": "Krisp cloud API",
+      "cells": [
+        {
+          "name": "hipaa",
+          "label": "HIPAA",
+          "status": "conditional",
+          "note": "Audio leaves your network. Sign a BAA on the Enterprise plan."
+        },
+        {
+          "name": "pci_dss",
+          "label": "PCI-DSS",
+          "status": "conditional",
+          "note": "Vendor attests PCI. Spoken card data still leaves your scope."
+        },
+        {
+          "name": "gdpr_eu_residency",
+          "label": "GDPR / EU data residency",
+          "status": "conditional",
+          "note": "The API region in this profile is the US, not the EU"
+        },
+        {
+          "name": "zero_egress",
+          "label": "Air-gapped / zero audio egress",
+          "status": "fail",
+          "note": "Audio is sent to the Krisp cloud"
+        },
+        {
+          "name": "soc2",
+          "label": "SOC 2",
+          "status": "pass",
+          "note": "Vendor publishes a SOC 2 report"
+        }
+      ]
+    }
+  ],
+  "assumptions": [
+    "Network round trip is a planning profile, not a measurement from your media servers.",
+    "vCPU price is about $32.60 per month. Local core counts use a peak factor of 3.",
+    "Krisp cloud list price is $0.18 per audio hour. The on-prem SDK is an enterprise quote."
+  ],
+  "sources": [
+    "https://krisp.ai/pricing/",
+    "https://developers-docs.krisp.ai/docs/sdk-or-api"
+  ],
+  "costs": {
+    "cards": [
+      {
+        "label": "Monthly audio",
+        "value": "1,000",
+        "unit": "hours",
+        "note": "Peak factor x measured RTF"
+      },
+      {
+        "label": "Recommended option",
+        "value": "$180.00",
+        "unit": "/ month",
+        "note": "Krisp Voice Isolation"
+      },
+      {
+        "label": "Local filters at peak",
+        "value": "0.03-0.30",
+        "unit": "vCPU",
+        "note": "No per-hour fees"
+      }
+    ],
+    "rows": [
+      {
+        "name": "Raw",
+        "kind": "local",
+        "rtf": "0.000",
+        "cores": "0.00",
+        "usdPerMonth": "$0.00",
+        "note": "no isolation compute"
+      },
+      {
+        "name": "RNNoise",
+        "kind": "local",
+        "rtf": "0.073",
+        "cores": "0.30",
+        "usdPerMonth": "",
+        "note": "from RTF measured on this machine"
+      },
+      {
+        "name": "DeepFilterNet3",
+        "kind": "local",
+        "rtf": "0.064",
+        "cores": "0.26",
+        "usdPerMonth": "",
+        "note": "from RTF measured on this machine"
+      },
+      {
+        "name": "noisereduce",
+        "kind": "local",
+        "rtf": "0.007",
+        "cores": "0.03",
+        "usdPerMonth": "",
+        "note": "from RTF measured on this machine"
+      },
+      {
+        "name": "Krisp Voice Isolation",
+        "kind": "api",
+        "rtf": "",
+        "cores": "",
+        "usdPerMonth": "$180.00",
+        "note": "list price $0.18 per audio hour"
+      },
+      {
+        "name": "Krisp Growth plan",
+        "kind": "reference",
+        "rtf": "",
+        "cores": "",
+        "usdPerMonth": "$400.00",
+        "note": "$400 per month minimum at $0.12 per hour"
+      },
+      {
+        "name": "ElevenLabs Voice Isolator",
+        "kind": "reference",
+        "rtf": "",
+        "cores": "",
+        "usdPerMonth": "$7,200.00",
+        "note": "batch file API, not live streaming"
+      }
+    ],
+    "footnote": "Estimates for 1,000 audio hours per month. Local options: CPU cores at peak = hours / 730 x peak factor x measured RTF on this machine. APIs: public list price x hours. Check current prices before deciding."
+  },
+  "architecture": {
+    "steps": [
+      {
+        "title": "Caller",
+        "receives": "phone, SIP or WebRTC audio",
+        "emphasis": false
+      },
+      {
+        "title": "Isolation: Krisp Voice Isolation",
+        "receives": "raw caller audio",
+        "emphasis": true
+      },
+      {
+        "title": "Voice activity detection and barge-in",
+        "receives": "isolated audio",
+        "emphasis": false
+      },
+      {
+        "title": "Speech-to-text",
+        "receives": "raw caller audio",
+        "emphasis": false
+      },
+      {
+        "title": "Language model and text-to-speech",
+        "receives": "transcript and turn events",
+        "emphasis": false
+      }
+    ],
+    "settings": [
+      {
+        "label": "Isolation option",
+        "value": "Krisp Voice Isolation"
+      },
+      {
+        "label": "Placement",
+        "value": "The voice detector hears isolated audio. Speech-to-text hears the original caller audio."
+      },
+      {
+        "label": "VAD hears",
+        "value": "isolated audio"
+      },
+      {
+        "label": "Speech-to-text hears",
+        "value": "raw caller audio"
+      },
+      {
+        "label": "VAD threshold",
+        "value": "0.5"
+      },
+      {
+        "label": "Minimum silence to end a turn",
+        "value": "200 ms"
+      },
+      {
+        "label": "Minimum speech to start a turn",
+        "value": "100 ms"
+      },
+      {
+        "label": "Speech padding",
+        "value": "80 ms"
+      },
+      {
+        "label": "Speech-to-text voice filter",
+        "value": "on"
+      },
+      {
+        "label": "Comfort noise on isolated audio",
+        "value": "-60 dBFS"
+      },
+      {
+        "label": "Bypass isolation on 8 kHz calls",
+        "value": "no"
+      }
+    ],
+    "notes": [
+      "Split path: isolation is there for the detector, and the transcript is made from the untouched caller audio.",
+      "Speech padding stays at 80 ms because turn onsets are intact on this option.",
+      "Comfort noise at -60 dBFS avoids a digital-silence floor that makes the recognizer invent words."
+    ],
+    "downloads": [
+      "pipeline.yaml",
+      "report.md",
+      "summary.csv",
+      "costs.csv"
+    ]
+  },
+  "listen": [
+    {
+      "stem": "call-01",
+      "file": "call-01.wav",
+      "players": [
+        {
+          "option": "raw",
+          "label": "Raw",
+          "url": "/demo/audio/call-01/raw.wav",
+          "recommended": false,
+          "role": "raw"
+        },
+        {
+          "option": "krisp",
+          "label": "Krisp Voice Isolation (recommended)",
+          "url": "/demo/audio/call-01/krisp.wav",
+          "recommended": true,
+          "role": "recommended"
+        }
+      ],
+      "diffs": [
+        {
+          "label": "Raw",
+          "configId": "raw/none",
+          "summary": "1 dropped, 0 wrong or extra, 3 bystander, 0 in silence",
+          "tokens": [
+            {
+              "tag": "ok",
+              "text": "yes"
+            },
+            {
+              "tag": "ok",
+              "text": "please"
+            },
+            {
+              "tag": "ok",
+              "text": "book"
+            },
+            {
+              "tag": "ok",
+              "text": "the"
+            },
+            {
+              "tag": "bystander",
+              "text": "television"
+            },
+            {
+              "tag": "bystander",
+              "text": "is"
+            },
+            {
+              "tag": "bystander",
+              "text": "on"
+            },
+            {
+              "tag": "ok",
+              "text": "thursday"
+            },
+            {
+              "tag": "missing",
+              "text": "slot"
+            }
+          ]
+        },
+        {
+          "label": "Krisp Voice Isolation",
+          "configId": "krisp/split",
+          "summary": "0 dropped, 0 wrong or extra, 0 bystander, 0 in silence",
+          "tokens": [
+            {
+              "tag": "ok",
+              "text": "yes"
+            },
+            {
+              "tag": "ok",
+              "text": "please"
+            },
+            {
+              "tag": "ok",
+              "text": "book"
+            },
+            {
+              "tag": "ok",
+              "text": "the"
+            },
+            {
+              "tag": "ok",
+              "text": "thursday"
+            },
+            {
+              "tag": "ok",
+              "text": "slot"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "telephony": {
+    "enabled": true,
+    "title": "Keep isolation on 8 kHz calls",
+    "text": "On the simulated G.711 channel the split path still cuts false barge-ins and does not give the word error back. Do not bypass isolation for this set.",
+    "rows": [
+      {
+        "rank": "1",
+        "label": "Krisp Voice Isolation",
+        "placementLabel": "Split path",
+        "score": "0.880",
+        "werPct": "6.0",
+        "falseBargeInsPerMin": "0.00",
+        "bystanderPerMin": "0.4",
+        "missPct": "8.1",
+        "turnDelayMs": "120"
+      },
+      {
+        "rank": "2",
+        "label": "Raw",
+        "placementLabel": "No isolation",
+        "score": "0.640",
+        "werPct": "6.7",
+        "falseBargeInsPerMin": "12.13",
+        "bystanderPerMin": "8.4",
+        "missPct": "4.2",
+        "turnDelayMs": "70"
+      },
+      {
+        "rank": "3",
+        "label": "DeepFilterNet3",
+        "placementLabel": "Split path",
+        "score": "0.610",
+        "werPct": "7.1",
+        "falseBargeInsPerMin": "1.40",
+        "bystanderPerMin": "6.2",
+        "missPct": "9.0",
+        "turnDelayMs": "130"
+      },
+      {
+        "rank": "4",
+        "label": "RNNoise",
+        "placementLabel": "Split path",
+        "score": "0.440",
+        "werPct": "21.2",
+        "falseBargeInsPerMin": "1.10",
+        "bystanderPerMin": "5.5",
+        "missPct": "24.5",
+        "turnDelayMs": "150"
+      }
+    ]
+  },
+  "vad": {
+    "intro": "Isolation changes speech probabilities, so a threshold tuned on raw audio can be wrong on the isolated stream. Cost = missed speech % + 5 x false barge-ins per minute.",
+    "rows": [
+      {
+        "label": "Raw",
+        "threshold": "0.50",
+        "missPct": "5.9",
+        "falseBargeInsPerMin": "3.58",
+        "cost": "23.8",
+        "configured": "yes",
+        "best": ""
+      },
+      {
+        "label": "Raw",
+        "threshold": "0.35",
+        "missPct": "8.2",
+        "falseBargeInsPerMin": "2.10",
+        "cost": "18.7",
+        "configured": "",
+        "best": "yes"
+      },
+      {
+        "label": "Krisp Voice Isolation",
+        "threshold": "0.50",
+        "missPct": "7.5",
+        "falseBargeInsPerMin": "0.16",
+        "cost": "8.3",
+        "configured": "yes",
+        "best": ""
+      },
+      {
+        "label": "Krisp Voice Isolation",
+        "threshold": "0.35",
+        "missPct": "6.1",
+        "falseBargeInsPerMin": "0.20",
+        "cost": "7.1",
+        "configured": "",
+        "best": "yes"
+      }
+    ]
+  },
+  "downloads": [
+    {
+      "name": "report.md",
+      "url": "/demo/files/report.md"
+    },
+    {
+      "name": "summary.csv",
+      "url": "/demo/files/summary.csv"
+    },
+    {
+      "name": "pipeline.yaml",
+      "url": "/demo/files/pipeline.yaml"
+    },
+    {
+      "name": "costs.csv",
+      "url": "/demo/files/costs.csv"
+    }
+  ],
+  "form": {
+    "budgetMs": 100,
+    "scenario": "phone",
+    "telephony": true,
+    "monthlyHours": 1000,
+    "compliance": [
+      "hipaa",
+      "zero_egress"
+    ],
+    "network": "india_to_us"
+  }
+}

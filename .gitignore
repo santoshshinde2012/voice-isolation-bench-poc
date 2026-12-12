@@ -18,4 +18,6 @@ enhance.log
 outputs/results/
 # picker runs hold uploaded audio, processed audio and per-file results; keep them local
 outputs/picker/runs/
+web/node_modules/
+web/dist/
 .env
