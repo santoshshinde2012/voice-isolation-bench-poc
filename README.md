@@ -224,15 +224,15 @@ process. `make app` builds `web/dist` and listens on port 7861. The page talks t
 `/api/*` for saved runs, uploads, quick samples, audio playback, and downloads.
 
 The same bundle also runs with no Python process. `web/public/demo` is a saved run
-exported as JSON. Open it with:
+exported as JSON. `npm run build:static` sets `VITE_DATA_MODE=static`, so the page
+never probes `/api/health` and loads that demo directly:
 
 ```bash
-cd web && npm run build && npm run preview
+cd web && npm run build:static && npm run preview
 ```
 
-If `/api/health` does not answer, the page loads that demo by itself. Set
-`VITE_DATA_MODE=live` or `VITE_DATA_MODE=static` to force one mode. The shipped demo
-replays saved measurements and does not call the Krisp API.
+`VITE_DATA_MODE=live` forces the JSON API. The shipped demo replays saved measurements
+and does not call the Krisp API.
 
 `--transcripts refs.json` (file name to text) and `--scenario any|phone|call_center|open_office`
 are optional. In the app, pick a saved run from the header or the left rail.

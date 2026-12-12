@@ -23,16 +23,16 @@ export function ScoreGauge({ score }: { score: number | null }) {
           x="42"
           y="46"
           textAnchor="middle"
-          className="num"
-          fontSize="15"
-          fontWeight="700"
+          className="mono"
+          fontSize="13"
+          fontWeight="600"
           fill="#0F172A"
-          fontFamily="Inter, ui-sans-serif, system-ui"
+          fontFamily='"JetBrains Mono", monospace'
         >
           {text}
         </text>
       </svg>
-      <span className="text-[11px] font-medium text-muted">Score · 1 = best here</span>
+      <span className="type-eyebrow text-muted">Score · 1 = best</span>
     </div>
   );
 }

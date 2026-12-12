@@ -4,14 +4,14 @@ import { StatusBadge } from "./StatusBadge";
 export function ScorecardTable({ cards }: { cards: Scorecard[] }) {
   const dims = cards[0]?.dims.map((dim) => dim.name) ?? [];
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full min-w-[760px] border-separate border-spacing-0 text-[13px]">
+    <div className="w-full min-w-0">
+      <table className="w-full table-fixed border-separate border-spacing-0">
         <thead>
           <tr>
             {["Deployment", ...dims, "Overall"].map((header) => (
               <th
                 key={header}
-                className="whitespace-nowrap border-b border-line bg-surface px-2.5 py-2 text-left text-[12px] font-semibold text-[#334155]"
+                className="type-th whitespace-normal border-b border-line bg-surface px-1.5 py-2 text-left"
               >
                 {header}
               </th>
@@ -23,7 +23,7 @@ export function ScorecardTable({ cards }: { cards: Scorecard[] }) {
             <tr key={card.deployment} className={card.recommended ? "bg-[#F5F9FF]" : undefined}>
               <td className="border-b border-[#EEF2F6] px-2.5 py-2">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="font-semibold text-ink">{card.label}</span>
+                  <span className="type-name">{card.label}</span>
                   {card.recommended ? (
                     <span className="rounded-full border border-[#BFDBFE] bg-[#EFF6FF] px-2 py-0.5 text-[11px] font-semibold text-navy">
                       Best fit

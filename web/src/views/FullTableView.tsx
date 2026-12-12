@@ -13,7 +13,7 @@ const COLUMNS: Column<TableRow>[] = [
     minWidth: 56,
     render: (row) =>
       row.rank ? (
-        <span className={`num inline-flex h-6 min-w-6 items-center justify-center rounded-full px-1.5 text-[12px] font-bold ${row.rank === "1" ? "bg-navy text-white" : "bg-surface text-ink"}`}>
+        <span className={`mono inline-flex h-6 min-w-6 items-center justify-center rounded-full px-1.5 text-[12px] font-medium ${row.rank === "1" ? "bg-navy text-white" : "bg-surface text-ink"}`}>
           {row.rank}
         </span>
       ) : (

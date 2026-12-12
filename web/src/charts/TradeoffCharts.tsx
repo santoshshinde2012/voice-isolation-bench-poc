@@ -10,18 +10,76 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import type { ScatterPoint } from "../domain/types";
+import type { Group, ScatterPoint } from "../domain/types";
 import { placeCallouts, type Anchor } from "./placeCallouts";
 
 type AxisKey = "latencyMs" | "werPct" | "bystanderPerMin" | "falseBargeInsPerMin";
 
-const FILL: Record<ScatterPoint["group"], string> = {
-  recommended: "#0F3F7D",
+const FONT = "Inter, sans-serif";
+
+const FILL: Record<Group, string> = {
+  recommended: "#FBBF24",
   raw: "#334155",
   local: "#0D9488",
   cloud: "#0F3F7D",
   excluded: "#94A3B8",
 };
+
+const STROKE: Record<Group, string> = {
+  recommended: "#0F3F7D",
+  raw: "#FFFFFF",
+  local: "#FFFFFF",
+  cloud: "#FFFFFF",
+  excluded: "#94A3B8",
+};
+
+interface MarkerProps {
+  cx?: number;
+  cy?: number;
+  payload?: ScatterPoint & { group?: Group };
+  group?: Group;
+}
+
+function pointGroup(props: MarkerProps): Group {
+  return props.payload?.group ?? props.group ?? "local";
+}
+
+function starPoints(cx: number, cy: number, outer: number): string {
+  const inner = outer * 0.42;
+  const coords: string[] = [];
+  for (let i = 0; i < 10; i += 1) {
+    const radius = i % 2 === 0 ? outer : inner;
+    const angle = -Math.PI / 2 + (i * Math.PI) / 5;
+    coords.push(`${cx + radius * Math.cos(angle)},${cy + radius * Math.sin(angle)}`);
+  }
+  return coords.join(" ");
+}
+
+function Marker(props: MarkerProps) {
+  const { cx, cy } = props;
+  if (cx == null || cy == null) return <g />;
+  const group = pointGroup(props);
+  const fill = FILL[group];
+  const stroke = STROKE[group];
+  const style = { fill, stroke, ["--marker-fill" as string]: fill, ["--marker-stroke" as string]: stroke };
+  if (group === "recommended") {
+    return (
+      <polygon className="vip-marker" points={starPoints(cx, cy, 8)} strokeWidth={1.4} style={style} />
+    );
+  }
+  if (group === "raw") {
+    return <rect className="vip-marker" x={cx - 5} y={cy - 5} width={10} height={10} rx={1} strokeWidth={1.2} style={style} />;
+  }
+  if (group === "excluded") {
+    return (
+      <g className="vip-marker" stroke={stroke} strokeWidth={1.7} style={style}>
+        <line x1={cx - 4.5} y1={cy - 4.5} x2={cx + 4.5} y2={cy + 4.5} />
+        <line x1={cx - 4.5} y1={cy + 4.5} x2={cx + 4.5} y2={cy - 4.5} />
+      </g>
+    );
+  }
+  return <circle className="vip-marker" cx={cx} cy={cy} r={5.5} strokeWidth={1.4} style={style} />;
+}
 
 function domainMax(values: number[], floor: number, pad: number): number {
   const peak = values.reduce((max, value) => Math.max(max, value), 0);
@@ -33,6 +91,22 @@ function ticks(max: number, step: number): number[] {
   for (let value = 0; value <= max + step * 0.01; value += step) out.push(Math.round(value * 10) / 10);
   if (out[out.length - 1] < max) out.push(Math.round(max));
   return out;
+}
+
+interface PlotPoint extends ScatterPoint {
+  xPlot: number;
+  yPlot: number;
+}
+
+function toPlot(points: ScatterPoint[], xKey: AxisKey, yKey: AxisKey, log: boolean): PlotPoint[] {
+  const plotted: PlotPoint[] = [];
+  for (const point of points) {
+    const x = point[xKey];
+    const y = point[yKey];
+    if (x == null || y == null) continue;
+    plotted.push({ ...point, xPlot: log ? Math.max(x, 1) : x, yPlot: y });
+  }
+  return plotted;
 }
 
 function Tip({
@@ -53,9 +127,12 @@ function Tip({
     point.score == null ? "Score n/a" : `Score ${point.score.toFixed(3)}`,
   ];
   return (
-    <div className="rounded-lg border border-line bg-white px-3 py-2 text-[12px] text-ink shadow-[0_8px_24px_rgba(15,23,42,0.08)]">
-      <div className="font-semibold">{point.label}</div>
-      <div className="text-muted">{point.placementLabel}</div>
+    <div
+      className="rounded-lg border border-line bg-white px-3 py-2 text-[13px] text-[#334155] shadow-[0_8px_24px_rgba(15,23,42,0.08)]"
+      style={{ fontFamily: FONT }}
+    >
+      <div className="type-name">{point.label}</div>
+      <div className="text-[12px] text-muted">{point.placementLabel}</div>
       {lines.map((line) => (
         <div key={line} className="num mt-0.5">
           {line}
@@ -65,54 +142,23 @@ function Tip({
   );
 }
 
-function Dot({
-  cx,
-  cy,
-  payload,
-}: {
-  cx?: number;
-  cy?: number;
-  payload?: ScatterPoint;
-}) {
-  if (cx == null || cy == null || !payload) return <g />;
-  const recommended = payload.group === "recommended";
-  const raw = payload.group === "raw";
-  if (recommended) {
-    return (
-      <circle cx={cx} cy={cy} r={7} fill="#0F3F7D" stroke="#0D9488" strokeWidth={2.5} />
-    );
-  }
-  if (raw) {
-    return <rect x={cx - 5} y={cy - 5} width={10} height={10} rx={1.5} fill="#334155" />;
-  }
-  if (payload.group === "excluded") {
-    return (
-      <g stroke="#94A3B8" strokeWidth={1.6}>
-        <line x1={cx - 4} y1={cy - 4} x2={cx + 4} y2={cy + 4} />
-        <line x1={cx - 4} y1={cy + 4} x2={cx + 4} y2={cy - 4} />
-      </g>
-    );
-  }
-  return <circle cx={cx} cy={cy} r={5} fill={FILL[payload.group]} stroke="#FFFFFF" strokeWidth={1.5} />;
-}
+const tickStyle = { fill: "#475569", fontSize: 11.5, fontFamily: FONT, fontWeight: 500 };
 
 function ScatterPane({
   points,
-  xKey,
-  yKey,
   xMax,
   yMax,
   xStep,
   yStep,
+  log,
   budget,
 }: {
-  points: ScatterPoint[];
-  xKey: AxisKey;
-  yKey: AxisKey;
+  points: PlotPoint[];
   xMax: number;
   yMax: number;
   xStep: number;
   yStep: number;
+  log: boolean;
   budget?: number;
 }) {
   const host = useRef<HTMLDivElement>(null);
@@ -133,69 +179,86 @@ function ScatterPane({
   }, []);
 
   const plotLeft = 46;
-  const plotTop = 8;
-  const plotRight = Math.max(plotLeft + 1, width - 8);
-  const plotBottom = Math.max(plotTop + 1, height - 28);
+  const plotTop = 16;
+  const plotRight = Math.max(plotLeft + 1, width - 12);
+  const plotBottom = Math.max(plotTop + 1, height - 24);
+  const xMin = log ? 1 : 0;
+  const located = points.map((point) => {
+    const span = log ? Math.log10(xMax) - Math.log10(xMin) : xMax - xMin;
+    const xT = log
+      ? (Math.log10(Math.max(point.xPlot, xMin)) - Math.log10(xMin)) / span
+      : point.xPlot / xMax;
+    const yT = point.yPlot / yMax;
+    return {
+      point,
+      x: plotLeft + xT * (plotRight - plotLeft),
+      y: plotBottom - yT * (plotBottom - plotTop),
+    };
+  });
   const anchors: Anchor[] = [];
-  for (const point of points) {
-    const recommended = point.group === "recommended";
-    const raw = point.group === "raw";
+  for (const item of located) {
+    const recommended = item.point.group === "recommended";
+    const raw = item.point.group === "raw";
     if (!recommended && !raw) continue;
-    const xValue = point[xKey];
-    const yValue = point[yKey];
-    if (xValue == null || yValue == null) continue;
     anchors.push({
-      id: point.id,
-      x: plotLeft + (xValue / xMax) * (plotRight - plotLeft),
-      y: plotBottom - (yValue / yMax) * (plotBottom - plotTop),
+      id: item.point.id,
+      x: item.x,
+      y: item.y,
       text: recommended ? "Recommended" : "Raw",
       priority: recommended ? 2 : 1,
     });
   }
   const callouts =
     width > 40
-      ? placeCallouts(anchors, { left: 4, top: 12, right: width - 4, bottom: height - 6 })
+      ? placeCallouts(anchors, { left: 8, top: 14, right: width - 6, bottom: height - 8 })
       : [];
 
   return (
-    <div ref={host} className="relative h-[228px]">
+    <div ref={host} className="relative h-[236px]" style={{ fontFamily: FONT }}>
       <ResponsiveContainer width="100%" height="100%">
-        <ScatterChart margin={{ top: 8, right: 8, bottom: 28, left: 4 }}>
+        <ScatterChart margin={{ top: 16, right: 12, bottom: 24, left: 4 }}>
           <CartesianGrid stroke="#EEF2F6" />
           {budget ? (
-            <ReferenceArea x1={0} x2={budget} fill="#0D9488" fillOpacity={0.08} ifOverflow="hidden" />
+            <ReferenceArea x1={log ? 1 : 0} x2={budget} fill="#0D9488" fillOpacity={0.1} ifOverflow="hidden" />
           ) : null}
           {budget ? (
-            <ReferenceLine x={budget} stroke="#0F3F7D" strokeDasharray="4 4" ifOverflow="extendDomain" />
+            <ReferenceLine
+              x={budget}
+              stroke="#0F3F7D"
+              strokeDasharray="4 4"
+              ifOverflow="extendDomain"
+              label={{ value: "300 ms", position: "insideTopRight", fill: "#0F3F7D", fontSize: 11, fontFamily: FONT, fontWeight: 600 }}
+            />
           ) : null}
           <XAxis
             type="number"
-            dataKey={xKey}
-            domain={[0, xMax]}
-            ticks={ticks(xMax, xStep)}
-            tick={{ fill: "#64748B", fontSize: 11 }}
+            dataKey="xPlot"
+            scale={log ? "log" : "auto"}
+            domain={log ? [1, xMax] : [0, xMax]}
+            ticks={log ? [1, 10, 100, 1000, 3000].filter((tick) => tick <= xMax) : ticks(xMax, xStep)}
+            allowDataOverflow
+            tick={tickStyle}
             axisLine={{ stroke: "#E2E8F0" }}
             tickLine={{ stroke: "#E2E8F0" }}
           />
           <YAxis
             type="number"
-            dataKey={yKey}
+            dataKey="yPlot"
             domain={[0, yMax]}
             ticks={ticks(yMax, yStep)}
             width={42}
-            tick={{ fill: "#64748B", fontSize: 11 }}
+            tick={tickStyle}
             axisLine={{ stroke: "#E2E8F0" }}
             tickLine={{ stroke: "#E2E8F0" }}
           />
           <Tooltip content={<Tip />} cursor={{ stroke: "#E2E8F0" }} />
-          <Scatter
-            data={points}
-            isAnimationActive={false}
-            shape={(props: unknown) => <Dot {...(props as object)} />}
-          />
+          <Scatter data={points} isAnimationActive={false} shape={Marker} />
         </ScatterChart>
       </ResponsiveContainer>
       <svg className="pointer-events-none absolute inset-0 h-full w-full overflow-visible">
+        {width > 40
+          ? located.map((item) => <Marker key={item.point.id} cx={item.x} cy={item.y} payload={item.point} />)
+          : null}
         {callouts.map((item) => (
           <g key={item.id}>
             <line
@@ -210,10 +273,10 @@ function ScatterPane({
               x={item.x}
               y={item.y}
               textAnchor={item.anchor}
-              fontSize={11}
+              fontSize={11.5}
               fontWeight={600}
               fill="#0F172A"
-              fontFamily="Inter, ui-sans-serif, system-ui"
+              fontFamily={FONT}
             >
               {item.text}
             </text>
@@ -224,42 +287,62 @@ function ScatterPane({
   );
 }
 
+function Swatch({ group }: { group: Group }) {
+  const fill = FILL[group];
+  const stroke = STROKE[group];
+  if (group === "recommended") {
+    return (
+      <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+        <polygon points={starPoints(7, 7, 6)} fill={fill} stroke={stroke} strokeWidth={1} />
+      </svg>
+    );
+  }
+  if (group === "raw") {
+    return <i className="inline-block h-2.5 w-2.5 rounded-[2px]" style={{ background: fill }} />;
+  }
+  if (group === "excluded") {
+    return (
+      <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+        <path d="M2 2 L10 10 M10 2 L2 10" stroke={stroke} strokeWidth={1.6} />
+      </svg>
+    );
+  }
+  return <i className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: fill }} />;
+}
+
 function ChartFrame({
   title,
   subtitle,
   children,
-  legend,
 }: {
   title: string;
   subtitle: string;
   children: ReactNode;
-  legend: { label: string; className: string }[];
 }) {
   return (
-    <div className="rounded-xl border border-line bg-white px-3 pb-2 pt-3 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
-      <div className="mb-1 flex items-baseline justify-between gap-3 px-1">
-        <h3 className="text-[14px] font-bold text-ink">{title}</h3>
-        <p className="text-right text-[11px] leading-snug text-muted">{subtitle}</p>
-      </div>
+    <div className="min-w-0 rounded-xl border border-line bg-white px-3 pb-2 pt-3 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+      <h3 className="type-section px-1">{title}</h3>
+      <p className="type-eyebrow px-1 text-muted">{subtitle}</p>
       {children}
-      <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 px-1 text-[11px] text-body">
-        {legend.map((item) => (
-          <span key={item.label} className="inline-flex items-center gap-1.5">
-            <i className={`inline-block h-2.5 w-2.5 rounded-full ${item.className}`} />
-            {item.label}
+      <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 px-1 text-[12px] font-medium text-[#334155]">
+        {(
+          [
+            ["recommended", "Recommended"],
+            ["raw", "Raw"],
+            ["local", "Local filter"],
+            ["cloud", "Cloud API"],
+            ["excluded", "Not ranked"],
+          ] as const
+        ).map(([group, label]) => (
+          <span key={group} className="inline-flex items-center gap-1.5">
+            <Swatch group={group} />
+            {label}
           </span>
         ))}
       </div>
     </div>
   );
 }
-
-const LEGEND = [
-  { label: "Recommended", className: "bg-navy ring-2 ring-teal" },
-  { label: "Raw", className: "bg-[#334155] rounded-[2px]" },
-  { label: "Local filter", className: "bg-teal" },
-  { label: "Cloud API", className: "bg-navy" },
-];
 
 export function TradeoffCharts({
   points,
@@ -268,60 +351,29 @@ export function TradeoffCharts({
   points: ScatterPoint[];
   voiceBudgetMs: number;
 }) {
-  const latency = points.filter((point) => point.latencyChart);
-  const quality = points.filter((point) => point.qualityChart);
-  const xLatency = domainMax(
-    latency.map((point) => point.latencyMs ?? 0),
-    Math.max(380, voiceBudgetMs + 80),
-    1.05,
+  const latency = toPlot(
+    points.filter((point) => point.werPct != null && point.latencyMs != null),
+    "latencyMs",
+    "werPct",
+    true,
   );
-  const yWer = domainMax(
-    latency.map((point) => point.werPct ?? 0),
-    40,
-    1.18,
+  const quality = toPlot(
+    points.filter((point) => point.bystanderPerMin != null && point.falseBargeInsPerMin != null),
+    "falseBargeInsPerMin",
+    "bystanderPerMin",
+    false,
   );
-  const xBy = domainMax(
-    quality.map((point) => point.bystanderPerMin ?? 0),
-    20,
-    1.22,
-  );
-  const yFbi = domainMax(
-    quality.map((point) => point.falseBargeInsPerMin ?? 0),
-    4,
-    1.28,
-  );
+  const xLatency = Math.max(4000, domainMax(latency.map((point) => point.xPlot), 3000, 1.2));
+  const yWer = domainMax(latency.map((point) => point.yPlot), 40, 1.15);
+  const xFbi = domainMax(quality.map((point) => point.xPlot), 4, 1.25);
+  const yBy = domainMax(quality.map((point) => point.yPlot), 20, 1.18);
   return (
-    <div id="tradeoffs" className="grid grid-cols-2 gap-3">
-      <ChartFrame
-        title="WER vs added latency"
-        subtitle="Lower left is better · dashed line is 300 ms"
-        legend={LEGEND}
-      >
-        <ScatterPane
-          points={latency}
-          xKey="latencyMs"
-          yKey="werPct"
-          xMax={xLatency}
-          yMax={yWer}
-          xStep={100}
-          yStep={10}
-          budget={voiceBudgetMs}
-        />
+    <div id="tradeoffs" className="grid min-w-0 grid-cols-2 gap-3">
+      <ChartFrame title="WER vs added latency" subtitle="Y: WER % · X: added latency (ms, log) · shade is inside 300 ms">
+        <ScatterPane points={latency} xMax={xLatency} yMax={yWer} xStep={100} yStep={10} log budget={voiceBudgetMs} />
       </ChartFrame>
-      <ChartFrame
-        title="Bystander words vs false barge-ins"
-        subtitle="Lower left is better"
-        legend={LEGEND}
-      >
-        <ScatterPane
-          points={quality}
-          xKey="bystanderPerMin"
-          yKey="falseBargeInsPerMin"
-          xMax={xBy}
-          yMax={yFbi}
-          xStep={xBy > 40 ? 15 : 5}
-          yStep={1}
-        />
+      <ChartFrame title="Bystander words vs false barge-ins" subtitle="Y: bystander words/min · X: false barge-ins/min">
+        <ScatterPane points={quality} xMax={xFbi} yMax={yBy} xStep={1} yStep={yBy > 30 ? 10 : 5} log={false} />
       </ChartFrame>
     </div>
   );

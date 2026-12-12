@@ -26,7 +26,7 @@ export function TabNav({
             role="tab"
             aria-selected={selected}
             onClick={() => onChange(tab.id)}
-            className={`whitespace-nowrap rounded-md px-2.5 py-[6px] text-[12.5px] leading-none ${
+            className={`type-control whitespace-nowrap rounded-md px-2.5 py-[7px] leading-none ${
               selected
                 ? "bg-navy font-semibold text-white shadow-[0_1px_2px_rgba(15,63,125,0.25)]"
                 : "font-medium text-body hover:bg-[#EEF2F6] hover:text-ink"

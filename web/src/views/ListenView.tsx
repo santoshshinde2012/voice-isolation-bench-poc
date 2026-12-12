@@ -18,41 +18,41 @@ export function ListenView({ run }: { run: RunDocument }) {
   const featured = file.players.filter((player) => player.role === "raw" || player.role === "recommended");
   const shown = featured.length ? featured : file.players.slice(0, 2);
   return (
-    <div className="flex flex-col gap-3">
-      <div className="grid grid-cols-2 gap-3">
+    <div className="flex min-w-0 flex-col gap-3">
+      <div className="grid min-w-0 grid-cols-2 gap-3">
         {shown.map((player) => (
-          <section key={player.option} className="rounded-xl border border-line bg-white px-4 py-3 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+          <section key={player.option} className="min-w-0 rounded-xl border border-line bg-white px-4 py-3 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
             <SectionHead
               title={player.label}
               subtitle={player.recommended ? "Isolated sample" : "Unprocessed caller audio"}
             />
             {player.url ? (
-              <audio controls preload="none" src={player.url} className="mt-2 w-full" />
+              <audio controls preload="none" src={player.url} className="mt-2 w-full max-w-full" />
             ) : (
               <p className="mt-2 text-[13px] text-muted">Audio is not available for this option.</p>
             )}
           </section>
         ))}
       </div>
-      <section className="rounded-xl border border-line bg-white px-4 py-3">
+      <section className="min-w-0 overflow-hidden rounded-xl border border-line bg-white px-4 py-3">
         <SectionHead title="Transcript diff" subtitle={file.file} />
-        <div className="mb-3 flex flex-wrap gap-2 text-[11px] text-body">
+        <div className="mb-3 flex flex-wrap gap-2 text-[12px] text-[#334155]">
           <span className="tok tok-missing">dropped</span>
           <span className="tok tok-wrong">wrong or extra</span>
           <span className="tok tok-bystander">bystander</span>
           <span className="tok tok-hallucination">silence</span>
         </div>
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid min-w-0 grid-cols-2 gap-4">
           {file.diffs.map((diff) => (
-            <div key={diff.configId}>
-              <h4 className="text-[13px] font-semibold text-ink">
-                {diff.label} <span className="font-medium text-muted">{diff.configId}</span>
+            <div key={diff.configId} className="min-w-0">
+              <h4 className="type-name">
+                {diff.label} <span className="mono text-[12px] font-medium text-muted">{diff.configId}</span>
               </h4>
-              <p className="text-[11px] text-muted">{diff.summary}</p>
-              <p className="mt-2 text-[14px] leading-7">
+              <p className="text-[12px] text-muted">{diff.summary}</p>
+              <p className="diff-copy mt-2 text-[14px] leading-7">
                 {diff.tokens.map((token, index) => (
                   <span key={`${token.tag}-${token.text}-${index}`} className={TOKEN[token.tag] ?? "tok tok-ok"}>
-                    {token.text}
+                    {token.text}{" "}
                   </span>
                 ))}
               </p>

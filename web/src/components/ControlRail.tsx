@@ -3,7 +3,7 @@ import type { Catalog, FormState, RunSummary } from "../domain/types";
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <label className="block text-[12px] font-medium text-[#334155]">
+    <label className="type-control block">
       <span className="mb-1 block">{label}</span>
       {children}
     </label>
@@ -11,7 +11,15 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 }
 
 const inputClass =
-  "h-8 w-full rounded-lg border border-[#CBD5E1] bg-white px-2 text-[12.5px] text-ink";
+  "type-control h-9 w-full rounded-lg border border-[#CBD5E1] bg-white px-2 text-ink";
+
+function shortNetwork(label: string): string {
+  if (label.startsWith("Agent hosted in a US")) return "US region";
+  if (label.includes("India")) return "India agent, US API";
+  if (label.length <= 28) return label;
+  const cut = label.lastIndexOf(" ", 26);
+  return `${label.slice(0, cut > 10 ? cut : 26)}…`;
+}
 
 export function ControlRail({
   catalog,
@@ -44,7 +52,7 @@ export function ControlRail({
   return (
     <aside className="flex w-[300px] shrink-0 flex-col gap-3 overflow-y-auto border-r border-line bg-surface px-3 py-3">
       <section>
-        <p className="mb-1.5 text-[11px] font-bold uppercase tracking-[0.1em] text-muted">
+        <p className="type-eyebrow mb-1.5 text-muted">
           <span className="text-navy">01</span> · Quick samples
         </p>
         <div className="flex flex-col gap-1.5">
@@ -55,7 +63,7 @@ export function ControlRail({
               title={preset.detail}
               disabled={busy}
               onClick={() => onPreset(preset.name)}
-              className="rounded-lg border border-[#CBD5E1] bg-white px-3 py-1.5 text-left text-[13px] font-medium text-[#1E293B] hover:bg-[#F1F5F9] disabled:opacity-60"
+              className="type-control rounded-lg border border-[#CBD5E1] bg-white px-3 py-2 text-left text-[#1E293B] hover:bg-[#F1F5F9] disabled:opacity-60"
             >
               {preset.label}
             </button>
@@ -63,10 +71,10 @@ export function ControlRail({
         </div>
       </section>
       <section className="flex flex-col gap-2">
-        <p className="text-[11px] font-bold uppercase tracking-[0.1em] text-muted">
+        <p className="type-eyebrow text-muted">
           <span className="text-navy">02</span> · Upload & budget
         </p>
-        <label className="flex cursor-pointer flex-col justify-center rounded-lg border border-dashed border-[#CBD5E1] bg-white px-3 py-2 text-[12.5px] text-body">
+        <label className="type-control flex cursor-pointer flex-col justify-center rounded-lg border border-dashed border-[#CBD5E1] bg-white px-3 py-2">
           <span className="font-medium text-ink">{fileCount ? `${fileCount} file${fileCount === 1 ? "" : "s"} selected` : "Add audio files"}</span>
           <span className="text-[11px] text-muted">WAV, FLAC, MP3, or sidecars</span>
           <input
@@ -102,7 +110,7 @@ export function ControlRail({
           </Field>
         </div>
         <div className="grid grid-cols-2 gap-2">
-          <label className="flex h-8 items-center gap-2 rounded-lg border border-[#CBD5E1] bg-white px-2 text-[12px] text-[#334155]">
+          <label className="type-control flex h-9 items-center gap-2 self-end rounded-lg border border-[#CBD5E1] bg-white px-2">
             <input
               type="checkbox"
               checked={form.telephony}
@@ -121,7 +129,7 @@ export function ControlRail({
           </Field>
         </div>
         <div>
-          <p className="mb-1 text-[12px] font-medium text-[#334155]">Compliance needs</p>
+          <p className="type-control mb-1">Compliance needs</p>
           <div className="flex flex-wrap gap-1">
             {catalog.compliance.map((item) => {
               const on = form.compliance.includes(item.id);
@@ -150,15 +158,15 @@ export function ControlRail({
           </div>
         </div>
         <Field label="Agent network">
-          <select
+            <select
             className={inputClass}
             value={form.network}
             title={catalog.networks.find((item) => item.id === form.network)?.label}
             onChange={(event) => patch({ network: event.target.value })}
           >
             {catalog.networks.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.label}
+              <option key={item.id} value={item.id} title={item.label}>
+                {shortNetwork(item.label)}
               </option>
             ))}
           </select>
@@ -184,10 +192,10 @@ export function ControlRail({
         {notice ? <p className="rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-2 py-1.5 text-[12px] leading-snug text-[#92400E]">{notice}</p> : null}
       </section>
       <section>
-        <p className="mb-1.5 text-[11px] font-bold uppercase tracking-[0.1em] text-muted">
+        <p className="type-eyebrow mb-1.5 text-muted">
           <span className="text-navy">03</span> · Saved runs
         </p>
-        <label className="block text-[12px] font-medium text-[#334155]">
+        <label className="type-control block">
           <span className="mb-1 block">Open a saved run</span>
           <select
             className={inputClass}

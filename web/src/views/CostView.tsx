@@ -10,20 +10,21 @@ const KIND: Record<string, string> = {
 };
 
 const COLUMNS: Column<CostLine>[] = [
-  { key: "name", header: "Option", render: (row) => <span className="font-semibold">{row.name}</span> },
+  { key: "name", header: "Option", width: "18%", render: (row) => <span className="type-name">{row.name}</span> },
   {
     key: "kind",
     header: "Kind",
+    width: "11%",
     render: (row) => (
-      <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${KIND[row.kind] ?? KIND.reference}`}>
+      <span className={`inline-block rounded-full px-2 py-0.5 text-[11px] font-semibold ${KIND[row.kind] ?? KIND.reference}`}>
         {row.kind}
       </span>
     ),
   },
-  { key: "rtf", header: "RTF", align: "right", render: (row) => row.rtf || "—" },
-  { key: "cores", header: "CPU cores at peak", align: "right", render: (row) => row.cores || "—" },
-  { key: "usd", header: "USD / month", align: "right", render: (row) => row.usdPerMonth || "—" },
-  { key: "note", header: "Basis", render: (row) => row.note },
+  { key: "rtf", header: "RTF", width: "9%", align: "right", render: (row) => row.rtf || "—" },
+  { key: "cores", header: "CPU cores", width: "12%", align: "right", render: (row) => row.cores || "—" },
+  { key: "usd", header: "USD / month", width: "13%", align: "right", render: (row) => row.usdPerMonth || "—" },
+  { key: "note", header: "Basis", width: "37%", render: (row) => <span className="type-body">{row.note}</span> },
 ];
 
 export function CostView({ run }: { run: RunDocument }) {
@@ -49,8 +50,8 @@ export function CostView({ run }: { run: RunDocument }) {
           title="Cost comparison"
           subtitle={`${run.monthlyHours.toLocaleString("en-US")} audio hours per month`}
         />
-        <DataTable columns={COLUMNS} rows={run.costs.rows} rowKey={(row) => row.name} />
-        <p className="mt-2 text-[12px] leading-snug text-muted">{run.costs.footnote}</p>
+        <DataTable columns={COLUMNS} rows={run.costs.rows} rowKey={(row) => row.name} layout="fit" />
+        <p className="type-body mt-2 text-[12.5px] text-muted">{run.costs.footnote}</p>
       </section>
     </div>
   );

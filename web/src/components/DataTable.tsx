@@ -5,6 +5,7 @@ export interface Column<T> {
   header: string;
   align?: "left" | "right";
   minWidth?: number;
+  width?: string;
   render: (row: T) => ReactNode;
 }
 
@@ -13,24 +14,27 @@ export function DataTable<T>({
   rows,
   rowKey,
   highlight,
+  layout = "scroll",
 }: {
   columns: Column<T>[];
   rows: T[];
   rowKey: (row: T, index: number) => string;
   highlight?: (row: T) => boolean;
+  layout?: "scroll" | "fit";
 }) {
+  const fit = layout === "fit";
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full border-separate border-spacing-0 text-[13px]">
+    <div className={fit ? "w-full min-w-0" : "overflow-x-auto"}>
+      <table className={`w-full border-separate border-spacing-0 ${fit ? "table-fixed" : ""}`}>
         <thead>
           <tr>
             {columns.map((column) => (
               <th
                 key={column.key}
-                style={{ minWidth: column.minWidth }}
-                className={`whitespace-nowrap border-b border-line bg-surface px-3 py-2 font-semibold text-[#334155] ${
-                  column.align === "right" ? "num text-right" : "text-left"
-                }`}
+                style={fit ? { width: column.width } : { minWidth: column.minWidth }}
+                className={`type-th border-b border-line bg-surface ${
+                  fit ? "whitespace-normal px-2 py-2" : "whitespace-nowrap px-3 py-2"
+                } ${column.align === "right" ? "text-right" : "text-left"}`}
               >
                 {column.header}
               </th>
@@ -43,9 +47,9 @@ export function DataTable<T>({
               {columns.map((column) => (
                 <td
                   key={column.key}
-                  className={`whitespace-nowrap border-b border-[#EEF2F6] px-3 py-2 text-[#1E293B] ${
-                    column.align === "right" ? "num text-right" : "text-left"
-                  }`}
+                  className={`border-b border-[#EEF2F6] text-[13.5px] leading-snug text-[#334155] ${
+                    fit ? "whitespace-normal px-2 py-2 align-top" : "whitespace-nowrap px-3 py-2"
+                  } ${column.align === "right" ? "num text-right" : "text-left"}`}
                 >
                   {column.render(row)}
                 </td>
