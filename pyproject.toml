@@ -37,7 +37,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-app = ["gradio==6.33.0"]
+app = ["gradio==6.33.0", "plotly==7.2.0"]
 dev = ["pytest==9.1.1", "ruff==0.17.7", "mypy==2.4.1", "types-PyYAML==6.0.12.20261206", "types-requests==2.33.0.20261030", "pandas-stubs==3.1.0.261029"]
 
 [project.scripts]
@@ -67,7 +67,7 @@ plugins = ["pydantic.mypy"]
 warn_unused_ignores = false
 
 [[tool.mypy.overrides]]
-module = ["torch", "torch.*", "scipy.*", "soundfile", "jiwer", "pystoi", "faster_whisper", "silero_vad", "noisereduce", "pyrnnoise", "pyrnnoise.*", "df", "df.*", "speechmos", "onnxruntime", "onnxruntime.*", "whisper_normalizer.*", "torchaudio", "huggingface_hub", "huggingface_hub.*", "matplotlib", "matplotlib.*", "gradio", "gradio.*"]
+module = ["torch", "torch.*", "scipy.*", "soundfile", "jiwer", "pystoi", "faster_whisper", "silero_vad", "noisereduce", "pyrnnoise", "pyrnnoise.*", "df", "df.*", "speechmos", "onnxruntime", "onnxruntime.*", "whisper_normalizer.*", "torchaudio", "huggingface_hub", "huggingface_hub.*", "matplotlib", "matplotlib.*", "gradio", "gradio.*", "plotly", "plotly.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

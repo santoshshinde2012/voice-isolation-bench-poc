@@ -98,7 +98,8 @@ def test_form_values_restore_saved_budget(tmp_path: Path) -> None:
 def test_winner_card_shows_numbers_raw_comparison_and_badges(tmp_path: Path) -> None:
     html = ui.winner_html(saved(tmp_path))
     assert "DFN" in html and "split path meaning" in html
-    assert "13.48%" in html and "raw 26.33%" in html and "raw 3.53" in html
+    assert "13.48%" in html and "vs 26.33% raw" in html and "vs 3.53 raw" in html
+    assert "vip-delta-good" in html and "Within 100 ms budget" in html and "0.810" in html
     assert "Bypass on 8 kHz telephony" in html and "Small sample" in html
     assert "Turn onsets intact" not in html  # ok findings live in the Findings tab
     assert "budget 100 ms" in html and "8 kHz check on" in html
@@ -132,3 +133,25 @@ def test_diff_and_players(tmp_path: Path) -> None:
     assert specs[0][1] == "Raw" and specs[1][1] == "DFN (recommended)"
     assert specs[2] == (None, "RNNoise (not available)", True)
     assert specs[3] == (None, "", False)
+
+
+def test_header_top_table_and_cost_cards(tmp_path: Path) -> None:
+    run = saved(tmp_path)
+    assert (
+        "Voice Isolation Picker" in ui.header_html(None) and "vip-runchip" not in ui.header_html()
+    )
+    assert "Run r1" in ui.header_html(run) and "vip-runchip" in ui.header_html(run)
+    top = ui.top_html(run)
+    assert "vip-rank-1" in top and "Split path" in top and "nr" not in top
+    assert ui.top_html(saved(tmp_path), n=0) == ""
+    costs = [
+        {"name": "DFN", "kind": "local", "rtf": "0.05", "cores": "0.33", "usd_per_month": ""},
+        {"name": "Cloud", "kind": "api", "usd_per_month": "300.06", "note": "list price"},
+    ]
+    html = ui.cost_html(saved(tmp_path, costs=costs))
+    assert "vip-strip" in html and "$300.06" in html and "0.33-0.33" in html
+    assert "list price" in html and "500 audio hours" in html
+    assert "vip-empty" in ui.cost_html(saved(tmp_path, monthly_hours=0))
+    over = ui.winner_html(saved(tmp_path, budget_ms=10.0))
+    assert "Over 10 ms budget" in over
+    assert "No budget set" in ui.winner_html(saved(tmp_path, budget_ms=None))

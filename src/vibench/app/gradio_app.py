@@ -10,29 +10,29 @@ import logging
 from pathlib import Path
 from typing import Any, NoReturn
 
+from vibench.app.plots import latency_figure, tradeoff_figure
 from vibench.app.views import (
-    COST_COLUMNS,
     CSS,
     EMPTY_CARD,
     MAX_PLAYERS,
     SWEEP_COLUMNS,
     TABLE_COLUMNS,
-    TOP_COLUMNS,
     architecture_html,
-    cost_markdown,
-    cost_rows,
+    cost_html,
     diff_html,
     enterprise_card_html,
-    enterprise_chart_path,
     enterprise_detail_html,
     findings_html,
     form_values,
+    header_html,
     player_specs,
+    rail_eyebrow,
+    section_head,
     sweep_rows,
     table_rows,
     telephony_markdown,
     telephony_rows,
-    top_rows,
+    top_html,
     winner_html,
 )
 from vibench.datasets.user_folder import InputError
@@ -51,81 +51,69 @@ log = logging.getLogger(__name__)
 def build_app(service: PickerService) -> Any:
     import gradio as gr
 
-    with gr.Blocks(title="Voice isolation picker") as demo:
+    with gr.Blocks(title="Voice Isolation Picker") as demo:
         run_id = gr.State("")
-        gr.HTML(
-            '<div class="vip-header"><h1>Voice isolation picker</h1><p>Find the isolation '
-            "option and pipeline placement that work on <i>your</i> audio. Every option is "
-            "scored on transcription, barge-ins, bystander speech, short turns, silence "
-            "hallucinations and latency, with an optional 8 kHz phone check, then checked against "
-            "enterprise latency budgets, scale and cost, and compliance needs.</p></div>"
-        )
+        header = gr.HTML(header_html(None))
         with gr.Row(equal_height=False):
-            with gr.Column(scale=1, min_width=330):
-                gr.Markdown("#### 1. Try a sample")
+            with gr.Column(scale=1, min_width=320, elem_classes=["vip-rail"]):
+                gr.HTML(rail_eyebrow("01", "Quick samples"))
                 preset_buttons = []
                 for name, preset in service.presets.items():
                     btn = gr.Button(preset.label, size="sm", variant="secondary")
                     preset_buttons.append((name, btn))
-                gr.Markdown("#### 2. Or upload recordings")
+                gr.HTML(rail_eyebrow("02", "Audio & budget"))
                 files = gr.File(
-                    label="Audio, plus optional .txt, .segments.json or .labels.txt sidecars",
+                    label="Recordings + optional sidecars",
                     elem_classes=["vip-upload"],
                     file_count="multiple",
                     type="filepath",
-                    height=130,
+                    height=120,
                 )
                 with gr.Row():
-                    budget = gr.Number(label="Latency budget ms (0 = none)", value=0, precision=0)
-                    scenario = gr.Dropdown(list(SCENARIOS), value="any", label="Scenario")
+                    budget = gr.Number(label="Budget (ms)", value=0, precision=0, min_width=110)
+                    scenario = gr.Dropdown(
+                        list(SCENARIOS), value="any", label="Scenario", min_width=110
+                    )
                 with gr.Row():
-                    telephony = gr.Checkbox(label="8 kHz telephony check", value=False)
+                    telephony = gr.Checkbox(label="8 kHz check", value=False, min_width=110)
                     hours = gr.Number(
-                        label="Monthly audio hours (cost)",
+                        label="Hours / month",
                         value=service.cfg.picker.monthly_hours,
                         precision=0,
+                        min_width=110,
                     )
                 ent_cfg = service.cfg.picker.enterprise
                 compliance = gr.CheckboxGroup(
                     choices=[(r.label, r.name) for r in REQUIREMENTS.values()],
                     value=[],
-                    label="Enterprise compliance requirements",
+                    label="Compliance needs",
                 )
                 network = gr.Dropdown(
                     choices=[(n.label, k) for k, n in ent_cfg.networks.items()],
                     value=ent_cfg.default_network,
-                    label="Where your agent runs (cloud API round trip)",
+                    label="Agent network",
                 )
-                with gr.Accordion("Reference transcripts (optional)", open=False):
+                with gr.Accordion("Reference transcripts", open=False):
                     pasted = gr.Textbox(
                         label="One per line: file.wav: text",
                         lines=3,
                         show_label=True,
                     )
                 run_btn = gr.Button("Run picker", variant="primary")
-                with gr.Accordion("Saved runs", open=False):
-                    saved = gr.Dropdown(choices=service.list_runs(), label="Run")
-                    open_btn = gr.Button("Open", size="sm")
+                gr.HTML(rail_eyebrow("03", "Saved runs"))
+                saved = gr.Dropdown(choices=service.list_runs(), label="Saved run")
+                open_btn = gr.Button("Open run", size="sm", variant="secondary")
             with gr.Column(scale=3):
                 card = gr.HTML(EMPTY_CARD)
                 ent_card = gr.HTML()
-                chart = gr.Image(
-                    label="Trade-offs (lower left is better)",
-                    elem_classes=["vip-chart"],
-                    type="filepath",
-                    interactive=False,
-                    buttons=["fullscreen"],
-                )
-                top = gr.Dataframe(
-                    headers=[t for _, t in TOP_COLUMNS],
-                    label="Top configurations",
-                    interactive=False,
-                    wrap=True,
-                )
+                with gr.Column(elem_classes=["vip-panel"]):
+                    gr.HTML(section_head("Trade-offs", "Lower left is better · hover any point"))
+                    chart = gr.Plot(show_label=False)
+                top = gr.HTML()
                 with gr.Tabs():
                     with gr.Tab("Findings"):
                         findings = gr.HTML()
-                    with gr.Tab("Listen and compare"):
+                    with gr.Tab("Listen"):
                         file_pick = gr.Dropdown(choices=[], label="File")
                         with gr.Row():
                             players = [
@@ -133,12 +121,12 @@ def build_app(service: PickerService) -> Any:
                                 for _ in range(MAX_PLAYERS)
                             ]
                         diff = gr.HTML()
-                    with gr.Tab("8 kHz telephony"):
+                    with gr.Tab("Telephony"):
                         tel_md = gr.Markdown()
                         tel_table = gr.Dataframe(
                             headers=[t for _, t in TABLE_COLUMNS[:9]], interactive=False, wrap=True
                         )
-                    with gr.Tab("VAD threshold"):
+                    with gr.Tab("VAD"):
                         gr.Markdown(
                             "Isolation changes speech probabilities, so the threshold tuned on "
                             "raw audio may be wrong. cost = missed speech % + 5 x false "
@@ -147,22 +135,16 @@ def build_app(service: PickerService) -> Any:
                         sweep = gr.Dataframe(
                             headers=[t for _, t in SWEEP_COLUMNS], interactive=False, wrap=True
                         )
-                    with gr.Tab("Cost at scale"):
-                        cost_md = gr.Markdown()
-                        cost = gr.Dataframe(
-                            headers=[t for _, t in COST_COLUMNS],
-                            interactive=False,
-                            wrap=True,
-                            column_widths=["24%", "9%", "9%", "12%", "12%", "34%"],
-                        )
-                    with gr.Tab("Enterprise readiness"):
-                        ent_chart = gr.Image(
-                            label="Latency budget of the isolation stage (p95)",
-                            elem_classes=["vip-chart"],
-                            type="filepath",
-                            interactive=False,
-                            buttons=["fullscreen"],
-                        )
+                    with gr.Tab("Cost"):
+                        cost = gr.HTML()
+                    with gr.Tab("Readiness"):
+                        with gr.Column(elem_classes=["vip-panel"]):
+                            gr.HTML(
+                                section_head(
+                                    "Latency budget", "Added latency of the isolation stage, p95"
+                                )
+                            )
+                            ent_chart = gr.Plot(show_label=False)
                         ent_detail = gr.HTML()
                     with gr.Tab("Architecture"):
                         arch = gr.HTML()
@@ -170,13 +152,14 @@ def build_app(service: PickerService) -> Any:
                         table = gr.Dataframe(
                             headers=[t for _, t in TABLE_COLUMNS], interactive=False, wrap=True
                         )
-                    with gr.Tab("Downloads"):
+                    with gr.Tab("Files"):
                         downloads = gr.File(
                             label="Report, CSVs, chart, config", file_count="multiple"
                         )
 
         outputs = [
             run_id,
+            header,
             card,
             ent_card,
             chart,
@@ -187,7 +170,6 @@ def build_app(service: PickerService) -> Any:
             tel_md,
             tel_table,
             sweep,
-            cost_md,
             cost,
             ent_chart,
             ent_detail,
@@ -213,23 +195,22 @@ def build_app(service: PickerService) -> Any:
         def _render(run: SavedRun) -> list[Any]:
             stems = list(run.meta.get("audio", {}))
             first = stems[0] if stems else None
-            chart_path = run.chart_path
             b, sc, tel, hrs, reqs, net = form_values(run)
             return [
                 run.meta["run_id"],
+                header_html(run),
                 winner_html(run),
                 enterprise_card_html(run),
-                str(chart_path) if chart_path and chart_path.exists() else None,
-                top_rows(run),
+                tradeoff_figure(run),
+                top_html(run),
                 findings_html(run),
                 gr.update(choices=stems, value=first),
                 diff_html(run, first),
                 telephony_markdown(run),
                 telephony_rows(run),
                 sweep_rows(run),
-                cost_markdown(run),
-                cost_rows(run),
-                enterprise_chart_path(run),
+                cost_html(run),
+                latency_figure(run),
                 enterprise_detail_html(run),
                 architecture_html(run),
                 table_rows(run),
@@ -316,10 +297,11 @@ def build_app(service: PickerService) -> Any:
                 return _render(service.load(wanted))
             return [
                 "",
+                header_html(None),
                 EMPTY_CARD,
                 "",
                 None,
-                [],
+                "",
                 "",
                 gr.update(choices=[], value=None),
                 "",
@@ -327,7 +309,6 @@ def build_app(service: PickerService) -> Any:
                 [],
                 [],
                 "",
-                [],
                 None,
                 "",
                 "",
