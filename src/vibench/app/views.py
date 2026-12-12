@@ -61,45 +61,91 @@ COST_COLUMNS = [
 ]
 
 CSS = """
-.vip-header h1 {font-size: 1.6rem; margin: 0 0 4px 0;}
-.vip-header p {color: #475467; margin: 0;}
-.vip-card {border: 1px solid #d0d5dd; border-radius: 14px; padding: 18px 20px;
-  background: linear-gradient(135deg, #f5f8ff 0%, #ffffff 60%);}
-.vip-eyebrow {text-transform: uppercase; letter-spacing: .08em; font-size: .72rem;
-  color: #3538cd; font-weight: 700;}
-.vip-title {font-size: 1.45rem; font-weight: 700; color: #101828; margin: 2px 0;}
-.vip-sub {color: #475467; margin-bottom: 12px;}
+/* Executive palette: navy #0F3F7D accent, slate text, white surfaces, light dividers. */
+.gradio-container {background: #FFFFFF !important; color: #0F172A;}
+.vip-header h1 {font-size: 1.6rem; margin: 0 0 4px 0; color: #0F172A; font-weight: 700;}
+.vip-header p {color: #475569; margin: 0;}
+/* labels: plain slate text, never a tinted box */
+.block label, span[data-testid="block-info"], .block-title, .block-label,
+label.container > span, .label-wrap span {
+  background: transparent !important; color: #334155 !important; font-size: 13px !important;
+  font-weight: 500 !important; box-shadow: none !important; border: none !important;
+  padding-left: 0 !important;}
+.block span[data-testid="block-info"] {padding: 0 !important;}
+.vip-upload, .vip-chart {padding-top: 40px !important;}
+.vip-chart label[data-testid="block-label"] {top: 10px !important; left: 12px !important;}
+[role="columnheader"] {background: #F8FAFC !important; color: #334155 !important;}
+.vip-upload label[data-testid="block-label"] {top: 10px !important; left: 12px !important;
+  right: 12px !important; line-height: 1.35;}
+/* data tables: one sans font, light slate header */
+.gradio-container table th, .gradio-container table td, [role="grid"] [role="row"],
+[role="grid"] [role="row"] *, [role="gridcell"], [role="gridcell"] *, [role="columnheader"],
+[role="columnheader"] * {font-family: var(--font) !important; font-variant-numeric: tabular-nums;}
+.gradio-container table thead th {background: #F8FAFC !important; color: #334155 !important;
+  font-weight: 600 !important;}
+input:not([type="checkbox"]):not([type="radio"]), textarea, select {
+  background-color: #FFFFFF !important;}
+input:not([type="checkbox"]):focus, textarea:focus {border-color: #0F3F7D !important;
+  box-shadow: 0 0 0 3px rgba(15, 63, 125, .14) !important;}
+/* tabs */
+.tab-container button, .tab-wrapper button[role="tab"] {
+  color: #64748B !important; font-weight: 500;}
+.tab-container button.selected, button[role="tab"][aria-selected="true"] {
+  color: #0F3F7D !important; font-weight: 600 !important;}
+.tab-container button.selected::after, button[role="tab"][aria-selected="true"]::after {
+  background: #0F3F7D !important; height: 2px !important;}
+.tab-wrapper {border-bottom: 1px solid #E2E8F0 !important;}
+/* cards */
+.vip-card {border: 1px solid #E2E8F0; border-radius: 12px; padding: 18px 20px; background: #FFFFFF;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);}
+.vip-eyebrow {text-transform: uppercase; letter-spacing: .1em; font-size: 11px;
+  color: #0F3F7D; font-weight: 700;}
+.vip-title {font-size: 1.45rem; font-weight: 700; color: #0F172A; margin: 2px 0;}
+.vip-sub {color: #475569; margin-bottom: 12px;}
 .vip-stats {display: flex; flex-wrap: wrap; gap: 10px; margin: 6px 0 12px 0;}
-.vip-stat {background: #fff; border: 1px solid #eaecf0; border-radius: 10px;
+.vip-stat {background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 10px;
   padding: 8px 12px; min-width: 128px;}
-.vip-stat b {display: block; font-size: 1.15rem; color: #101828;}
-.vip-stat span {font-size: .75rem; color: #667085;}
+.vip-stat b {display: block; font-size: 1.15rem; color: #0F3F7D;}
+.vip-stat span {font-size: .75rem; color: #64748B;}
+/* pills and tags */
 .vip-badges {display: flex; flex-wrap: wrap; gap: 6px;}
-.vip-badge {border-radius: 999px; padding: 3px 10px; font-size: .78rem; font-weight: 600;}
-.vip-warn {background: #fef0c7; color: #93370d; border: 1px solid #fedf89;}
-.vip-info {background: #eff8ff; color: #175cd3; border: 1px solid #b2ddff;}
-.vip-ok {background: #ecfdf3; color: #067647; border: 1px solid #abefc6;}
-.vip-finding {border-left: 4px solid #d0d5dd; padding: 6px 12px; margin: 8px 0;
-  background: #fcfcfd; border-radius: 6px;}
-.vip-finding.vip-l-warn {border-left-color: #f79009;}
-.vip-finding.vip-l-ok {border-left-color: #17b26a;}
-.vip-finding.vip-l-info {border-left-color: #2e90fa;}
+.vip-badge {display: inline-block; border-radius: 999px; padding: 2px 10px; font-size: .76rem;
+  font-weight: 600; line-height: 1.5; white-space: nowrap;}
+.vip-warn {background: #FEF3C7; color: #92400E; border: 1px solid #FDE68A;}
+.vip-info {background: #EFF6FF; color: #0F3F7D; border: 1px solid #BFDBFE;}
+.vip-ok {background: #DCFCE7; color: #166534; border: 1px solid #86EFAC;}
+.vip-bad {background: #FEE2E2; color: #991B1B; border: 1px solid #FECACA;}
+.vip-finding {border-left: 3px solid #CBD5E1; padding: 6px 12px; margin: 8px 0;
+  background: #F8FAFC; border-radius: 6px; color: #334155;}
+.vip-finding.vip-l-warn {border-left-color: #D97706;}
+.vip-finding.vip-l-ok {border-left-color: #16A34A;}
+.vip-finding.vip-l-info {border-left-color: #0F3F7D;}
 .vip-diff {line-height: 1.9; font-size: .92rem;}
-.vip-bad {background: #fef3f2; color: #b42318; border: 1px solid #fecdca;}
-.vip-table {border-collapse: collapse; width: 100%; font-size: .85rem; margin: 6px 0 12px 0;}
-.vip-table th {text-align: left; color: #475467; font-weight: 600; border-bottom: 1px solid #eaecf0;
-  padding: 6px 8px; background: #f9fafb;}
-.vip-table td {border-bottom: 1px solid #f2f4f7; padding: 6px 8px; vertical-align: top;}
+/* tables: light header, hairline dividers, no heavy borders */
+.vip-table, .prose .vip-table {border-collapse: collapse !important; width: 100%; font-size: .85rem;
+  margin: 6px 0 12px 0; border: none !important;}
+.vip-table th, .prose .vip-table th {text-align: left; color: #334155 !important; font-weight: 600;
+  background: #F8FAFC !important; border: none !important;
+  border-bottom: 1px solid #E2E8F0 !important; padding: 8px 10px;}
+.vip-table td, .prose .vip-table td {border: none !important;
+  border-bottom: 1px solid #E2E8F0 !important; padding: 8px 10px;
+  vertical-align: middle; color: #1E293B;}
+.vip-table tr {border: none !important;}
+.vip-table tr:last-child td {border-bottom: none !important;}
+.vip-card {overflow-x: auto;}
+.vip-score th, .vip-score td, .prose .vip-score th, .prose .vip-score td {padding: 8px 6px;}
 .vip-score td, .vip-score th {text-align: center;}
 .vip-score td:first-child, .vip-score th:first-child {text-align: left;}
+.prose h4 {color: #0F172A;}
+/* architecture flow */
 .vip-flow {display: flex; flex-wrap: wrap; align-items: stretch; gap: 6px; margin: 8px 0 14px 0;}
-.vip-stage {border: 1px solid #c7d7fe; background: #eef4ff; border-radius: 10px;
+.vip-stage {border: 1px solid #BFDBFE; background: #F8FAFC; border-radius: 10px;
   padding: 8px 12px; min-width: 130px;}
-.vip-stage b {display: block; color: #3538cd; font-size: .86rem;}
-.vip-stage span {font-size: .76rem; color: #475467;}
-.vip-arrow {align-self: center; color: #98a2b3; font-size: 1.2rem;}
-.vip-empty {color: #667085; padding: 28px; text-align: center; border: 1px dashed #d0d5dd;
-  border-radius: 14px;}
+.vip-stage b {display: block; color: #0F3F7D; font-size: .86rem;}
+.vip-stage span {font-size: .76rem; color: #475569;}
+.vip-arrow {align-self: center; color: #94A3B8; font-size: 1.2rem;}
+.vip-empty {color: #64748B; padding: 28px; text-align: center; border: 1px dashed #CBD5E1;
+  border-radius: 12px; background: #FFFFFF;}
 """
 
 LEVEL_CLASS = {"warn": "vip-warn", "info": "vip-info", "ok": "vip-ok"}
@@ -273,7 +319,7 @@ def diff_html(run: SavedRun, stem: str | None) -> str:
         )
         blocks.append(
             f"<h4 style='margin:12px 0 4px 0'>{_e(v['label'])} <code>{_e(v['config_id'])}</code>"
-            f" <small style='color:#667085'>{_e(summary)}</small></h4>"
+            f" <small style='color:#64748B'>{_e(summary)}</small></h4>"
             f"<div class='vip-diff'>{to_html(tokens)}</div>"
         )
     return f"<div style='margin-bottom:6px'>{legend_html()}</div>" + "".join(blocks)

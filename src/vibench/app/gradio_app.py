@@ -70,6 +70,7 @@ def build_app(service: PickerService) -> Any:
                 gr.Markdown("#### 2. Or upload recordings")
                 files = gr.File(
                     label="Audio, plus optional .txt, .segments.json or .labels.txt sidecars",
+                    elem_classes=["vip-upload"],
                     file_count="multiple",
                     type="filepath",
                     height=130,
@@ -110,6 +111,7 @@ def build_app(service: PickerService) -> Any:
                 ent_card = gr.HTML()
                 chart = gr.Image(
                     label="Trade-offs (lower left is better)",
+                    elem_classes=["vip-chart"],
                     type="filepath",
                     interactive=False,
                     buttons=["fullscreen"],
@@ -148,11 +150,15 @@ def build_app(service: PickerService) -> Any:
                     with gr.Tab("Cost at scale"):
                         cost_md = gr.Markdown()
                         cost = gr.Dataframe(
-                            headers=[t for _, t in COST_COLUMNS], interactive=False, wrap=True
+                            headers=[t for _, t in COST_COLUMNS],
+                            interactive=False,
+                            wrap=True,
+                            column_widths=["24%", "9%", "9%", "12%", "12%", "34%"],
                         )
                     with gr.Tab("Enterprise readiness"):
                         ent_chart = gr.Image(
                             label="Latency budget of the isolation stage (p95)",
+                            elem_classes=["vip-chart"],
                             type="filepath",
                             interactive=False,
                             buttons=["fullscreen"],
@@ -353,8 +359,111 @@ def build_app(service: PickerService) -> Any:
     return demo
 
 
-def launch(service: PickerService, host: str, port: int) -> None:
+NAVY = "#0F3F7D"
+
+
+def make_theme() -> Any:
+    """Executive theme: brand navy accent, slate neutrals, white surfaces, light borders."""
     import gradio as gr
+
+    navy = gr.themes.Color(
+        c50="#EFF6FF",
+        c100="#DBEAFE",
+        c200="#BFDBFE",
+        c300="#93C5FD",
+        c400="#3B6BA8",
+        c500=NAVY,
+        c600="#0D376E",
+        c700="#0A2E5C",
+        c800="#08244A",
+        c900="#061B38",
+        c950="#04122A",
+        name="navy",
+    )
+    return gr.themes.Soft(
+        primary_hue=navy,
+        secondary_hue=navy,
+        neutral_hue="slate",
+        font=["Inter", "ui-sans-serif", "system-ui", "-apple-system", "sans-serif"],
+    ).set(
+        body_background_fill="#FFFFFF",
+        body_text_color="#0F172A",
+        body_text_color_subdued="#475569",
+        background_fill_primary="#FFFFFF",
+        background_fill_secondary="#F8FAFC",
+        color_accent=NAVY,
+        color_accent_soft="#EFF6FF",
+        link_text_color=NAVY,
+        block_background_fill="#FFFFFF",
+        block_border_color="#E2E8F0",
+        block_border_width="1px",
+        block_shadow="0 1px 3px rgba(15, 23, 42, 0.04)",
+        block_radius="10px",
+        block_label_background_fill="transparent",
+        block_label_border_width="0px",
+        block_label_shadow="none",
+        block_label_text_color="#334155",
+        block_label_text_size="13px",
+        block_label_text_weight="500",
+        block_title_background_fill="transparent",
+        block_title_border_width="0px",
+        block_title_text_color="#334155",
+        block_title_text_size="13px",
+        block_title_text_weight="500",
+        block_title_padding="0",
+        block_info_text_color="#475569",
+        panel_background_fill="#F8FAFC",
+        panel_border_color="#E2E8F0",
+        input_background_fill="#FFFFFF",
+        input_background_fill_focus="#FFFFFF",
+        input_background_fill_hover="#FFFFFF",
+        input_border_color="#CBD5E1",
+        input_border_color_hover="#94A3B8",
+        input_border_color_focus=NAVY,
+        input_border_width="1px",
+        input_shadow="none",
+        input_shadow_focus="0 0 0 3px rgba(15, 63, 125, 0.14)",
+        input_radius="8px",
+        checkbox_label_background_fill="#FFFFFF",
+        checkbox_label_background_fill_hover="#F8FAFC",
+        checkbox_label_background_fill_selected="#EFF6FF",
+        checkbox_label_border_color="#CBD5E1",
+        checkbox_label_border_color_selected="#BFDBFE",
+        checkbox_label_border_width="1px",
+        checkbox_label_shadow="none",
+        checkbox_label_text_color="#334155",
+        checkbox_label_text_color_selected=NAVY,
+        checkbox_background_color_selected=NAVY,
+        checkbox_border_color="#94A3B8",
+        checkbox_border_width="1px",
+        checkbox_border_color_selected=NAVY,
+        button_primary_background_fill=NAVY,
+        button_primary_background_fill_hover="#0A2E5C",
+        button_primary_border_color=NAVY,
+        button_primary_border_color_hover="#0A2E5C",
+        button_primary_text_color="#FFFFFF",
+        button_primary_text_color_hover="#FFFFFF",
+        button_primary_shadow="none",
+        button_primary_shadow_hover="none",
+        button_secondary_background_fill="#FFFFFF",
+        button_secondary_background_fill_hover="#F1F5F9",
+        button_secondary_border_color="#CBD5E1",
+        button_secondary_border_color_hover="#94A3B8",
+        button_secondary_text_color="#1E293B",
+        button_secondary_text_color_hover="#0F172A",
+        button_secondary_shadow="none",
+        button_secondary_shadow_hover="none",
+        button_large_radius="8px",
+        button_small_radius="8px",
+        button_medium_radius="8px",
+        table_border_color="#E2E8F0",
+        table_even_background_fill="#FFFFFF",
+        table_odd_background_fill="#F8FAFC",
+        table_text_color="#1E293B",
+    )
+
+
+def launch(service: PickerService, host: str, port: int) -> None:
 
     demo = build_app(service)
     service.runs_dir.mkdir(parents=True, exist_ok=True)
@@ -365,5 +474,5 @@ def launch(service: PickerService, host: str, port: int) -> None:
         allowed_paths=[str(service.runs_dir.resolve())],
         show_error=True,
         css=CSS,
-        theme=gr.themes.Soft(primary_hue="indigo"),
+        theme=make_theme(),
     )
