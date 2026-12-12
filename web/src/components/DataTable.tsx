@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import "./result-views.css";
 
 export interface Column<T> {
   key: string;
@@ -6,6 +7,8 @@ export interface Column<T> {
   align?: "left" | "right";
   minWidth?: number;
   width?: string;
+  rowHeader?: boolean;
+  sticky?: boolean;
   render: (row: T) => ReactNode;
 }
 
@@ -15,49 +18,73 @@ export function DataTable<T>({
   rowKey,
   highlight,
   layout = "scroll",
+  label = "Comparison table",
+  emptyMessage = "No measurements are available for this table.",
 }: {
   columns: Column<T>[];
   rows: T[];
   rowKey: (row: T, index: number) => string;
   highlight?: (row: T) => boolean;
   layout?: "scroll" | "fit";
+  label?: string;
+  emptyMessage?: string;
 }) {
-  const fit = layout === "fit";
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const tableRef = useRef<HTMLTableElement>(null);
+  const guideId = useId();
+  const [overflows, setOverflows] = useState(false);
+
+  useEffect(() => {
+    const scroll = scrollRef.current;
+    const table = tableRef.current;
+    if (!scroll || !table) return;
+    const measure = () => setOverflows(scroll.scrollWidth > scroll.clientWidth + 1);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(scroll);
+    observer.observe(table);
+    return () => observer.disconnect();
+  }, [rows.length]);
+
+  if (!rows.length) return <p className="result-empty">{emptyMessage}</p>;
   return (
-    <div className={fit ? "w-full min-w-0" : "overflow-x-auto"}>
-      <table className={`w-full border-separate border-spacing-0 ${fit ? "table-fixed" : ""}`}>
-        <thead>
-          <tr>
-            {columns.map((column) => (
-              <th
-                key={column.key}
-                style={fit ? { width: column.width } : { minWidth: column.minWidth }}
-                className={`type-th border-b border-line bg-surface ${
-                  fit ? "whitespace-normal px-2 py-2" : "whitespace-nowrap px-3 py-2"
-                } ${column.align === "right" ? "text-right" : "text-left"}`}
-              >
-                {column.header}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row, index) => (
-            <tr key={rowKey(row, index)} className={highlight?.(row) ? "bg-[#F5F9FF]" : undefined}>
+    <div className="result-table-frame">
+      <div ref={scrollRef} className="result-scroll" tabIndex={overflows ? 0 : undefined} role="region"
+        aria-label={label} aria-describedby={overflows ? guideId : undefined}>
+        <table ref={tableRef} className="result-table" data-layout={layout}>
+          <caption className="sr-only">{label}</caption>
+          <thead>
+            <tr>
               {columns.map((column) => (
-                <td
-                  key={column.key}
-                  className={`border-b border-[#EEF2F6] text-[13.5px] leading-snug text-[#334155] ${
-                    fit ? "whitespace-normal px-2 py-2 align-top" : "whitespace-nowrap px-3 py-2"
-                  } ${column.align === "right" ? "num text-right" : "text-left"}`}
-                >
-                  {column.render(row)}
-                </td>
+                <th key={column.key} scope="col"
+                  style={{ width: column.width, minWidth: column.minWidth }}
+                  className={column.align === "right" ? "result-number" : undefined}
+                  data-sticky={column.sticky ? true : undefined}>
+                  {column.header}
+                </th>
               ))}
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {rows.map((row, index) => (
+              <tr key={rowKey(row, index)} data-highlight={highlight?.(row) ? true : undefined}>
+                {columns.map((column) => {
+                  const Cell = column.rowHeader ? "th" : "td";
+                  return (
+                    <Cell key={column.key} scope={column.rowHeader ? "row" : undefined}
+                      className={column.align === "right" ? "result-number" : undefined}
+                      data-sticky={column.sticky ? true : undefined}>
+                      {column.render(row)}
+                    </Cell>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {overflows && <p id={guideId} className="result-table-guide">Scroll horizontally to see more columns.</p>}
     </div>
   );
 }

@@ -1,407 +1,309 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import {
-  CartesianGrid,
-  ReferenceArea,
-  ReferenceLine,
-  ResponsiveContainer,
-  Scatter,
-  ScatterChart,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
+import { useEffect, useId, useRef, useState } from "react";
 import type { Group, ScatterPoint } from "../domain/types";
-import { placeCallouts, type Anchor } from "./placeCallouts";
+import { placeCallouts } from "./placeCallouts";
+import "./charts.css";
 
 type AxisKey = "latencyMs" | "werPct" | "bystanderPerMin" | "falseBargeInsPerMin";
 
-const FONT = "Inter, sans-serif";
+interface Axis {
+  key: AxisKey;
+  label: string;
+  unit: string;
+  shortLabel?: string;
+}
 
-const FILL: Record<Group, string> = {
-  recommended: "#FBBF24",
-  raw: "#334155",
-  local: "#0D9488",
-  cloud: "#0F3F7D",
-  excluded: "#94A3B8",
+interface PlotPoint {
+  point: ScatterPoint;
+  x: number;
+  y: number;
+}
+
+const DELAY = { key: "latencyMs", label: "Added latency", shortLabel: "Latency", unit: "ms" } satisfies Axis;
+const WER = { key: "werPct", label: "Word error rate", shortLabel: "WER", unit: "%" } satisfies Axis;
+const INTERRUPTIONS = { key: "falseBargeInsPerMin", label: "False barge-ins", unit: "/ min" } satisfies Axis;
+const BYSTANDERS = { key: "bystanderPerMin", label: "Bystander words", unit: "/ min" } satisfies Axis;
+
+const SERIES: Record<Group, { label: string; color: string; order: number }> = {
+  recommended: { label: "Recommended", color: "#09665c", order: 4 },
+  raw: { label: "Raw audio", color: "#23324b", order: 3 },
+  local: { label: "Local filter", color: "#477aaf", order: 1 },
+  cloud: { label: "Cloud API", color: "#8258a6", order: 2 },
+  excluded: { label: "Unranked", color: "#64748b", order: 0 },
 };
 
-const STROKE: Record<Group, string> = {
-  recommended: "#0F3F7D",
-  raw: "#FFFFFF",
-  local: "#FFFFFF",
-  cloud: "#FFFFFF",
-  excluded: "#94A3B8",
-};
+const precise = new Intl.NumberFormat("en", { maximumFractionDigits: 2 });
+const axisNumber = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
+const LOG_TICKS = [0, 5, 20, 100, 500, 2_000, 10_000, 50_000];
+const COMPACT_LOG_TICKS = [0, 10, 100, 1_000, 10_000];
 
-interface MarkerProps {
-  cx?: number;
-  cy?: number;
-  payload?: ScatterPoint & { group?: Group };
-  group?: Group;
+function measured(value: number | null): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0;
 }
 
-function pointGroup(props: MarkerProps): Group {
-  return props.payload?.group ?? props.group ?? "local";
+function metric(value: number | null, unit: string) {
+  if (!measured(value)) return "Not measured";
+  return `${precise.format(value)}${unit === "%" ? "" : " "}${unit}`;
 }
 
-function starPoints(cx: number, cy: number, outer: number): string {
-  const inner = outer * 0.42;
-  const coords: string[] = [];
-  for (let i = 0; i < 10; i += 1) {
-    const radius = i % 2 === 0 ? outer : inner;
-    const angle = -Math.PI / 2 + (i * Math.PI) / 5;
-    coords.push(`${cx + radius * Math.cos(angle)},${cy + radius * Math.sin(angle)}`);
+function axisTitle(axis: Axis, log = false) {
+  const unit = axis.unit === "/ min" ? "per min" : axis.unit;
+  return `${axis.shortLabel ?? axis.label} (${unit}${log ? ", log" : ""})`;
+}
+
+function Marker({ group }: { group: Group }) {
+  const { color } = SERIES[group];
+  switch (group) {
+    case "recommended":
+      return <path d="M0 -7 L7 0 L0 7 L-7 0Z" fill={color} stroke="white" strokeWidth="1.4" />;
+    case "raw":
+      return <rect x="-5" y="-5" width="10" height="10" rx="1" fill={color} stroke="white" strokeWidth="1.3" />;
+    case "cloud":
+      return <path d="M0 -6 L6 5 H-6Z" fill={color} stroke="white" strokeWidth="1.2" />;
+    case "excluded":
+      return <path d="M-4 -4 L4 4 M4 -4 L-4 4" stroke={color} strokeWidth="2" strokeLinecap="round" />;
+    default:
+      return <circle r="5" fill={color} stroke="white" strokeWidth="1.2" />;
   }
-  return coords.join(" ");
 }
 
-function Marker(props: MarkerProps) {
-  const { cx, cy } = props;
-  if (cx == null || cy == null) return <g />;
-  const group = pointGroup(props);
-  const fill = FILL[group];
-  const stroke = STROKE[group];
-  const style = { fill, stroke, ["--marker-fill" as string]: fill, ["--marker-stroke" as string]: stroke };
-  if (group === "recommended") {
-    return (
-      <g>
-        <circle cx={cx} cy={cy} r={8} fill="#FFFFFF" stroke="none" />
-        <polygon className="vip-marker" points={starPoints(cx, cy, 9)} strokeWidth={1.5} style={style} />
-      </g>
-    );
-  }
-  if (group === "raw") {
-    return <rect className="vip-marker" x={cx - 5} y={cy - 5} width={10} height={10} rx={1} strokeWidth={1.2} style={style} />;
-  }
-  if (group === "excluded") {
-    return (
-      <g className="vip-marker" stroke={stroke} strokeWidth={1.7} style={style}>
-        <line x1={cx - 4.5} y1={cy - 4.5} x2={cx + 4.5} y2={cy + 4.5} />
-        <line x1={cx - 4.5} y1={cy + 4.5} x2={cx + 4.5} y2={cy - 4.5} />
-      </g>
-    );
-  }
-  return <circle className="vip-marker" cx={cx} cy={cy} r={5.5} strokeWidth={1.4} style={style} />;
+function linearTicks(peak: number) {
+  const target = Math.max(peak / 4, 0.25);
+  const base = 10 ** Math.floor(Math.log10(target));
+  const step = (target <= base ? 1 : target <= 2 * base ? 2 : target <= 5 * base ? 5 : 10) * base;
+  const intervals = Math.max(1, Math.ceil(peak / step));
+  return Array.from({ length: intervals + 1 }, (_, index) => index * step);
 }
 
-function domainMax(values: number[], floor: number, pad: number): number {
-  const peak = values.reduce((max, value) => Math.max(max, value), 0);
-  return Math.max(floor, peak * pad);
-}
-
-function ticks(max: number, step: number): number[] {
-  const out: number[] = [];
-  for (let value = 0; value <= max + step * 0.01; value += step) out.push(Math.round(value * 10) / 10);
-  if (out[out.length - 1] < max) out.push(Math.round(max));
-  return out;
-}
-
-interface PlotPoint extends ScatterPoint {
-  xPlot: number;
-  yPlot: number;
-}
-
-function toPlot(points: ScatterPoint[], xKey: AxisKey, yKey: AxisKey, log: boolean): PlotPoint[] {
-  const plotted: PlotPoint[] = [];
-  for (const point of points) {
-    const x = point[xKey];
-    const y = point[yKey];
-    if (x == null || y == null) continue;
-    plotted.push({ ...point, xPlot: log ? Math.max(x, 1) : x, yPlot: y });
-  }
-  return plotted;
-}
-
-function Tip({
-  active,
-  payload,
-}: {
-  active?: boolean;
-  payload?: { payload: ScatterPoint }[];
-}) {
-  const point = payload?.[0]?.payload;
-  if (!active || !point) return null;
-  const lines = [
-    point.rank ? `Rank ${point.rank}` : point.excludedReason || "Not ranked",
-    `WER ${point.werPct ?? "n/a"}%`,
-    `Added latency ${point.latencyMs ?? "n/a"} ms`,
-    `False barge-ins ${point.falseBargeInsPerMin ?? "n/a"} / min`,
-    `Bystander words ${point.bystanderPerMin ?? "n/a"} / min`,
-    point.score == null ? "Score n/a" : `Score ${point.score.toFixed(3)}`,
-  ];
-  return (
-    <div
-      className="rounded-lg border border-line bg-white px-3 py-2 text-[13px] text-[#334155] shadow-[0_8px_24px_rgba(15,23,42,0.08)]"
-      style={{ fontFamily: FONT }}
-    >
-      <div className="type-name">{point.label}</div>
-      <div className="text-[12px] text-muted">{point.placementLabel}</div>
-      {lines.map((line) => (
-        <div key={line} className="num mt-0.5">
-          {line}
-        </div>
-      ))}
-    </div>
-  );
-}
-
-const tickStyle = { fill: "#475569", fontSize: 11.5, fontFamily: FONT, fontWeight: 500 };
-
-function ScatterPane({
-  points,
-  xMax,
-  yMax,
-  xStep,
-  yStep,
-  log,
-  budget,
-  yMin = 0,
-  recommendedPrefer = "above-left",
-}: {
+function ScatterPlot({ points, xAxis, yAxis, log = false, budget }: {
   points: PlotPoint[];
-  xMax: number;
-  yMax: number;
-  xStep: number;
-  yStep: number;
-  log: boolean;
+  xAxis: Axis;
+  yAxis: Axis;
+  log?: boolean;
   budget?: number;
-  yMin?: number;
-  recommendedPrefer?: "above-left" | "above-right";
 }) {
   const host = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(0);
-  const [height, setHeight] = useState(0);
-  const [pins, setPins] = useState<Record<string, { x: number; y: number }>>({});
-  const [budgetX, setBudgetX] = useState<number | undefined>();
+  const [width, setWidth] = useState(460);
+  const [pinned, setPinned] = useState<string>();
+  const [preview, setPreview] = useState<string>();
 
-  useLayoutEffect(() => {
-    const el = host.current;
-    if (!el) return;
-    const apply = () => {
-      setWidth(el.clientWidth);
-      setHeight(el.clientHeight);
-      const next: Record<string, { x: number; y: number }> = {};
-      el.querySelectorAll(".recharts-symbols").forEach((node) => {
-        const id = node.getAttribute("id");
-        const x = Number(node.getAttribute("cx"));
-        const y = Number(node.getAttribute("cy"));
-        if (id && Number.isFinite(x) && Number.isFinite(y)) next[id] = { x, y };
-      });
-      setPins((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
-      const line = el.querySelector(".recharts-reference-line-line");
-      const x1 = line ? Number(line.getAttribute("x1")) : Number.NaN;
-      setBudgetX(Number.isFinite(x1) ? x1 : undefined);
+  useEffect(() => {
+    const element = host.current;
+    if (!element) return;
+    const update = () => {
+      if (element.clientWidth > 0) setWidth(element.clientWidth);
     };
-    apply();
-    const observer = new ResizeObserver(apply);
-    observer.observe(el);
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(element);
     return () => observer.disconnect();
-  }, [points, yMin, yMax, xMax, log, budget]);
+  }, []);
 
-  const located = points.flatMap((point) => {
-    const pin = pins[point.id];
-    return pin ? [{ point, x: pin.x, y: pin.y }] : [];
-  });
-  const paintOrder: Record<Group, number> = {
-    excluded: 0,
-    local: 1,
-    cloud: 2,
-    raw: 3,
-    recommended: 4,
+  const defaultPoint = points.find(({ point }) => point.group === "recommended") ?? points[0];
+  const selected = points.find(({ point }) => point.id === pinned) ?? defaultPoint;
+  const focused = points.find(({ point }) => point.id === preview) ?? selected;
+  const compact = width < 340;
+  const height = compact ? 194 : 228;
+  const plot = { left: 38, right: width - 17, top: 25, bottom: height - 38 };
+  const xPeak = Math.max(1, budget ?? 0, ...points.map(({ x }) => x)) * 1.1;
+  const yPeak = Math.max(1, ...points.map(({ y }) => y)) * 1.18;
+  const logTicks = compact ? COMPACT_LOG_TICKS : LOG_TICKS;
+  const xTicks = log ? logTicks : linearTicks(xPeak);
+  const yTicks = linearTicks(yPeak);
+  const xMax = log ? xPeak : xTicks[xTicks.length - 1];
+  const yMax = yTicks[yTicks.length - 1];
+  const projectX = (value: number) => {
+    const fraction = log ? Math.log1p(value) / Math.log1p(xMax) : value / xMax;
+    return plot.left + fraction * (plot.right - plot.left);
   };
-  const painted = [...located].sort((a, b) => paintOrder[a.point.group] - paintOrder[b.point.group]);
-  const anchors: Anchor[] = [];
-  for (const item of located) {
-    const recommended = item.point.group === "recommended";
-    const raw = item.point.group === "raw";
-    if (!recommended && !raw) continue;
-    anchors.push({
-      id: item.point.id,
-      x: item.x,
-      y: item.y,
-      text: recommended ? "Recommended" : "Raw",
-      priority: recommended ? 2 : 1,
-      prefer: recommended ? recommendedPrefer : undefined,
-      limitRight: recommended ? budgetX : undefined,
-    });
-  }
-  const callouts =
-    width > 40
-      ? placeCallouts(anchors, { left: 8, top: 14, right: width - 6, bottom: height - 8 })
-      : [];
+  const projectY = (value: number) => plot.bottom - value / yMax * (plot.bottom - plot.top);
+  const located = points.map((entry) => ({ ...entry, cx: projectX(entry.x), cy: projectY(entry.y) }));
+  const painted = [...located].sort((a, b) => SERIES[a.point.group].order - SERIES[b.point.group].order);
+  const callouts = compact ? [] : placeCallouts(
+    located.flatMap(({ point, cx, cy }) => {
+      const label = point.group === "recommended" ? "Recommended" : point.group === "raw" ? "Raw" : null;
+      return label ? [{ id: point.id, text: label, x: cx, y: cy, priority: SERIES[point.group].order }] : [];
+    }),
+    plot,
+  );
+  const budgetX = budget === undefined ? undefined : projectX(budget);
 
   return (
-    <div ref={host} className="relative h-[236px]" style={{ fontFamily: FONT }}>
-      <ResponsiveContainer width="100%" height="100%">
-        <ScatterChart margin={{ top: 16, right: 12, bottom: 24, left: 4 }}>
-          <CartesianGrid stroke="#EEF2F6" />
-          {budget ? (
-            <ReferenceArea x1={log ? 1 : 0} x2={budget} fill="#0D9488" fillOpacity={0.1} ifOverflow="hidden" />
-          ) : null}
-          {budget ? (
-            <ReferenceLine
-              x={budget}
-              stroke="#0F3F7D"
-              strokeDasharray="4 4"
-              ifOverflow="extendDomain"
-              label={{ value: "300 ms", position: "insideTopRight", fill: "#0F3F7D", fontSize: 11, fontFamily: FONT, fontWeight: 600 }}
-            />
-          ) : null}
-          <XAxis
-            type="number"
-            dataKey="xPlot"
-            scale={log ? "log" : "auto"}
-            domain={log ? [1, xMax] : [0, xMax]}
-            ticks={log ? [1, 10, 100, 1000, 3000].filter((tick) => tick <= xMax) : ticks(xMax, xStep)}
-            allowDataOverflow
-            tick={tickStyle}
-            axisLine={{ stroke: "#E2E8F0" }}
-            tickLine={{ stroke: "#E2E8F0" }}
-          />
-          <YAxis
-            type="number"
-            dataKey="yPlot"
-            domain={[yMin, yMax]}
-            allowDataOverflow
-            ticks={ticks(yMax, yStep)}
-            width={42}
-            tick={tickStyle}
-            axisLine={{ stroke: "#E2E8F0" }}
-            tickLine={{ stroke: "#E2E8F0" }}
-          />
-          <Tooltip content={<Tip />} cursor={{ stroke: "#E2E8F0" }} />
-          <Scatter data={points} isAnimationActive={false} shape={Marker} />
-        </ScatterChart>
-      </ResponsiveContainer>
-      <svg className="pointer-events-none absolute inset-0 h-full w-full overflow-visible">
-        {width > 40
-          ? painted.map((item) => <Marker key={item.point.id} cx={item.x} cy={item.y} payload={item.point} />)
-          : null}
-        {callouts.map((item) => (
-          <g key={item.id}>
-            <line
-              x1={item.leaderX}
-              y1={item.leaderY}
-              x2={item.anchor === "start" ? item.x - 2 : item.x + 2}
-              y2={item.y - 4}
-              stroke="#94A3B8"
-              strokeWidth={1}
-            />
-            <text
-              x={item.x}
-              y={item.y}
-              textAnchor={item.anchor}
-              fontSize={11.5}
-              fontWeight={600}
-              fill="#0F172A"
-              fontFamily={FONT}
-            >
-              {item.text}
-            </text>
+    <>
+      <div ref={host} className="tradeoff-plot">
+        <svg viewBox={`0 0 ${width} ${height}`} role="group"
+          aria-label={`${yAxis.label} versus ${xAxis.label}. Focus a point for its measurements.`}>
+          {budgetX !== undefined && (
+            <rect x={plot.left} y={plot.top} width={budgetX - plot.left} height={plot.bottom - plot.top} className="chart-budget-fill" />
+          )}
+          <text x={plot.left} y={13} className="chart-axis-name">{axisTitle(yAxis)}</text>
+          {yTicks.map((tick) => (
+            <g key={tick}>
+              <line x1={plot.left} x2={plot.right} y1={projectY(tick)} y2={projectY(tick)} className="chart-gridline" />
+              <text x={plot.left - 8} y={projectY(tick)} textAnchor="end" dominantBaseline="middle"
+                className="chart-tick">{axisNumber.format(tick)}</text>
+            </g>
+          ))}
+          {xTicks.filter((tick) => tick <= xMax).map((tick) => (
+            <g key={tick}>
+              <line x1={projectX(tick)} x2={projectX(tick)} y1={plot.top} y2={plot.bottom + 4} className="chart-gridline" />
+              <text x={projectX(tick)} y={plot.bottom + 18} textAnchor="middle" className="chart-tick">{axisNumber.format(tick)}</text>
+            </g>
+          ))}
+          {budgetX !== undefined && (
+            <line x1={budgetX} x2={budgetX} y1={plot.top} y2={plot.bottom} className="chart-budget-line" />
+          )}
+          <text x={(plot.left + plot.right) / 2} y={height - 3} textAnchor="middle" className="chart-axis-name">
+            {axisTitle(xAxis, log)}
+          </text>
+          {painted.map(({ point, cx, cy, x, y }) => (
+            <g key={point.id} className="chart-mark" transform={`translate(${cx} ${cy})`} tabIndex={0} role="button"
+              aria-label={`${point.label}, ${point.placementLabel}. ${xAxis.label} ${metric(x, xAxis.unit)}, ${yAxis.label} ${metric(y, yAxis.unit)}`}
+              aria-pressed={selected.point.id === point.id}
+              data-active={focused.point.id === point.id ? "" : undefined}
+              onFocus={() => setPreview(point.id)} onBlur={() => setPreview(undefined)}
+              onPointerEnter={() => setPreview(point.id)} onPointerLeave={() => setPreview(undefined)}
+              onClick={() => setPinned(point.id)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" || event.key === " ") {
+                  event.preventDefault();
+                  setPinned(point.id);
+                }
+              }}>
+              <circle r={10} fill="transparent" />
+              <circle r={10} className="chart-mark-ring" />
+              <Marker group={point.group} />
+            </g>
+          ))}
+          <g aria-hidden="true" className="chart-callouts">
+            {callouts.map((callout) => (
+              <g key={callout.id}>
+                <line x1={callout.leaderX} y1={callout.leaderY}
+                  x2={callout.x + (callout.anchor === "start" ? -2 : 2)} y2={callout.y - 4} />
+                <text x={callout.x} y={callout.y} textAnchor={callout.anchor}>{callout.text}</text>
+              </g>
+            ))}
           </g>
-        ))}
-      </svg>
-    </div>
-  );
-}
-
-function Swatch({ group }: { group: Group }) {
-  const fill = FILL[group];
-  const stroke = STROKE[group];
-  if (group === "recommended") {
-    return (
-      <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
-        <polygon points={starPoints(7, 7, 6)} fill={fill} stroke={stroke} strokeWidth={1} />
-      </svg>
-    );
-  }
-  if (group === "raw") {
-    return <i className="inline-block h-2.5 w-2.5 rounded-[2px]" style={{ background: fill }} />;
-  }
-  if (group === "excluded") {
-    return (
-      <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
-        <path d="M2 2 L10 10 M10 2 L2 10" stroke={stroke} strokeWidth={1.6} />
-      </svg>
-    );
-  }
-  return <i className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: fill }} />;
-}
-
-function ChartFrame({
-  title,
-  subtitle,
-  children,
-}: {
-  title: string;
-  subtitle: string;
-  children: ReactNode;
-}) {
-  return (
-    <div className="min-w-0 rounded-xl border border-line bg-white px-3 pb-2 pt-3 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
-      <h3 className="type-section px-1">{title}</h3>
-      <p className="type-eyebrow px-1 text-muted">{subtitle}</p>
-      {children}
-      <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 px-1 text-[12px] font-medium text-[#334155]">
-        {(
-          [
-            ["recommended", "Recommended"],
-            ["raw", "Raw"],
-            ["local", "Local filter"],
-            ["cloud", "Cloud API"],
-            ["excluded", "Not ranked"],
-          ] as const
-        ).map(([group, label]) => (
-          <span key={group} className="inline-flex items-center gap-1.5">
-            <Swatch group={group} />
-            {label}
-          </span>
-        ))}
+        </svg>
       </div>
-    </div>
+      <div className="chart-readout">
+        <div>
+          <strong>{focused.point.label}</strong>
+          <p>{focused.point.placementLabel}{focused.point.rank != null ? ` · Rank ${focused.point.rank}` : " · Unranked"}</p>
+        </div>
+        <dl>
+          <div><dt>{xAxis.shortLabel ?? xAxis.label}</dt><dd>{metric(focused.x, xAxis.unit)}</dd></div>
+          <div><dt>{yAxis.shortLabel ?? yAxis.label}</dt><dd>{metric(focused.y, yAxis.unit)}</dd></div>
+        </dl>
+        {focused.point.excludedReason && <p className="chart-readout-note">{focused.point.excludedReason}</p>}
+      </div>
+    </>
   );
 }
 
-export function TradeoffCharts({
-  points,
-  voiceBudgetMs,
-}: {
+function ChartCard({ title, points, xAxis, yAxis, log, budget, budgetKind }: {
+  title: string;
+  points: ScatterPoint[];
+  xAxis: Axis;
+  yAxis: Axis;
+  log?: boolean;
+  budget?: number;
+  budgetKind?: "ranking" | "voice";
+}) {
+  const titleId = useId();
+  const measuredPoints = points.flatMap((point) => {
+    const x = point[xAxis.key];
+    const y = point[yAxis.key];
+    return measured(x) && measured(y) ? [{ point, x, y }] : [];
+  });
+  const missing = points.length - measuredPoints.length;
+  return (
+    <section className="tradeoff-card" aria-labelledby={titleId}>
+      <div className="chart-card-head">
+        <h4 id={titleId}>{title}</h4>
+        {budget !== undefined && measuredPoints.length > 0 && (
+          <span className="chart-limit-label">
+            {precise.format(budget)} ms {budgetKind === "voice" ? "voice budget" : "ranking limit"}
+          </span>
+        )}
+      </div>
+      {measuredPoints.length ? (
+        <ScatterPlot points={measuredPoints} xAxis={xAxis} yAxis={yAxis} log={log} budget={budget} />
+      ) : <p className="chart-empty">No configuration has both measurements for this plot.</p>}
+      {missing > 0 && measuredPoints.length > 0 && (
+        <p className="chart-coverage">{missing} of {points.length} configurations lack chart data.</p>
+      )}
+    </section>
+  );
+}
+
+function ChartData({ points, accuracy }: { points: ScatterPoint[]; accuracy: Axis }) {
+  const axes = [accuracy, DELAY, INTERRUPTIONS, BYSTANDERS];
+  return (
+    <details className="chart-data">
+      <summary>View chart data</summary>
+      <div className="chart-data-scroll" tabIndex={0} role="region" aria-label="Trade-off chart data">
+        <table>
+          <caption className="sr-only">Measurements by voice-isolation configuration</caption>
+          <thead>
+            <tr>
+              <th scope="col">Configuration</th>
+              {axes.map((axis) => <th key={axis.key} scope="col">{axis.label}</th>)}
+              <th scope="col">Ranking</th>
+            </tr>
+          </thead>
+          <tbody>
+            {points.map((point) => (
+              <tr key={point.id}>
+                <th scope="row">{point.label}<span>{point.placementLabel}</span></th>
+                {axes.map((axis) => <td key={axis.key}>{metric(point[axis.key], axis.unit)}</td>)}
+                <td>{point.rank != null ? `Rank ${point.rank}` : point.excludedReason ?? "Unranked"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </details>
+  );
+}
+
+export function TradeoffCharts({ points, voiceBudgetMs, rankingBudgetMs, pseudoWer = false }: {
   points: ScatterPoint[];
   voiceBudgetMs: number;
+  rankingBudgetMs?: number | null;
+  pseudoWer?: boolean;
 }) {
-  const latency = toPlot(
-    points.filter((point) => point.werPct != null && point.latencyMs != null),
-    "latencyMs",
-    "werPct",
-    true,
-  );
-  const quality = toPlot(
-    points.filter((point) => point.bystanderPerMin != null && point.falseBargeInsPerMin != null),
-    "falseBargeInsPerMin",
-    "bystanderPerMin",
-    false,
-  );
-  const xLatency = Math.max(4000, domainMax(latency.map((point) => point.xPlot), 3000, 1.2));
-  const yWer = domainMax(latency.map((point) => point.yPlot), 40, 1.15);
-  const xFbi = domainMax(quality.map((point) => point.xPlot), 4, 1.25);
-  const yBy = domainMax(quality.map((point) => point.yPlot), 20, 1.18);
+  const titleId = useId();
+  const accuracy = pseudoWer ? { ...WER, label: "Pseudo-WER", shortLabel: "Pseudo-WER" } : WER;
+  const usesRankingBudget = rankingBudgetMs !== undefined;
+  const budget = usesRankingBudget ? rankingBudgetMs : voiceBudgetMs;
+  const shownBudget = budget != null && Number.isFinite(budget) && budget > 0 ? budget : undefined;
+  const legend = (Object.keys(SERIES) as Group[]).filter((group) => points.some((point) => point.group === group));
   return (
-    <div id="tradeoffs" className="grid min-w-0 grid-cols-2 gap-3">
-      <ChartFrame title="WER vs added latency" subtitle="Y: WER % · X: added latency (ms, log) · shade is inside 300 ms">
-        <ScatterPane points={latency} xMax={xLatency} yMax={yWer} xStep={100} yStep={10} log budget={voiceBudgetMs} />
-      </ChartFrame>
-      <ChartFrame title="Bystander words vs false barge-ins" subtitle="Y: bystander words/min · X: false barge-ins/min">
-        <ScatterPane
-          points={quality}
-          xMax={xFbi}
-          yMax={yBy}
-          xStep={1}
-          yStep={yBy > 30 ? 10 : 5}
-          log={false}
-          yMin={-8}
-          recommendedPrefer="above-right"
-        />
-      </ChartFrame>
-    </div>
+    <section id="tradeoffs" className="tradeoffs" aria-labelledby={titleId}>
+      <header className="tradeoffs-header">
+        <h3 id={titleId}>Trade-offs</h3>
+        {legend.length > 0 && (
+          <ul className="chart-legend" aria-label="Chart key">
+            {legend.map((group) => (
+              <li key={group}>
+                <svg width={16} height={16} viewBox="-8 -8 16 16" aria-hidden="true"><Marker group={group} /></svg>
+                {SERIES[group].label}
+              </li>
+            ))}
+          </ul>
+        )}
+      </header>
+      {points.length ? (
+        <>
+          <div className="tradeoff-cards">
+            <ChartCard title={pseudoWer ? "Agreement and latency" : "Accuracy and latency"}
+              points={points} xAxis={DELAY} yAxis={accuracy} log budget={shownBudget} budgetKind={usesRankingBudget ? "ranking" : "voice"} />
+            <ChartCard title="Interruptions and crosstalk"
+              points={points} xAxis={INTERRUPTIONS} yAxis={BYSTANDERS} />
+          </div>
+          <ChartData points={points} accuracy={accuracy} />
+        </>
+      ) : <p className="chart-empty">No configurations are available for this run.</p>}
+    </section>
   );
 }

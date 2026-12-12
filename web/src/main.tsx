@@ -8,9 +8,15 @@ import "./index.css";
 function Root() {
   const [source, setSource] = useState<BenchmarkDataSource | null>(null);
   useEffect(() => {
-    void createDataSource().then(setSource);
+    let cancelled = false;
+    void createDataSource().then((next) => { if (!cancelled) setSource(next); });
+    return () => { cancelled = true; };
   }, []);
-  if (!source) return null;
+  if (!source) {
+    return <main className="workspace workspace-main">
+      <p className="workspace-message" role="status">Connecting to the benchmark workspace…</p>
+    </main>;
+  }
   return <App source={source} />;
 }
 

@@ -19,6 +19,8 @@ enhance.log
 outputs/results/
 # picker runs hold uploaded audio, processed audio and per-file results; keep them local
 outputs/picker/runs/
+# phone-call transcripts and notes are local
+outputs/calls/
 web/node_modules/
 web/dist/
 .env

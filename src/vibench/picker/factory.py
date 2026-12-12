@@ -81,11 +81,15 @@ def build_options(cfg: BenchConfig, env: Mapping[str, str]) -> list[OptionSpec]:
             continue
         key = env.get(pc.krisp_api.api_key_env, "").strip()
         if key:
+            cache_only = offline(env)
+            enhancer = _krisp_api(cfg, key, env)
             options.append(
                 OptionSpec(
                     "krisp",
-                    f"Krisp API ({pc.krisp_api.model})",
-                    _resilient(cfg, _krisp_api(cfg, key, env)),
+                    f"Krisp API cache ({pc.krisp_api.model})"
+                    if cache_only
+                    else f"Krisp API ({pc.krisp_api.model})",
+                    enhancer if cache_only else _resilient(cfg, enhancer),
                     "krisp_api",
                 )
             )

@@ -37,3 +37,16 @@ def test_a_new_builder_plugs_in_without_editing_build_enhancers() -> None:
         assert [e.name for e in built] == ["raw", "raw"]
     finally:
         ENHANCER_BUILDERS.pop("double_raw")
+
+
+def test_offline_krisp_uses_only_the_cache_even_with_resilience_enabled() -> None:
+    from vibench.enhancers.replay import CacheOnlyEnhancer
+    from vibench.picker.factory import OFFLINE_ENV, build_options
+
+    cfg = BenchConfig()
+    cfg.picker.options = ["krisp"]
+    cfg.picker.resilience.enabled = True
+    env = {OFFLINE_ENV: "1", cfg.picker.krisp_api.api_key_env: "unused-test-key"}
+    (option,) = build_options(cfg, env)
+    assert option.label.startswith("Krisp API cache")
+    assert isinstance(option.enhancer, CacheOnlyEnhancer)

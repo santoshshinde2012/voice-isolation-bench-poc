@@ -9,7 +9,10 @@ export async function createDataSource(): Promise<BenchmarkDataSource> {
   if (forced === "live") return new LiveApiSource();
   try {
     const response = await fetch("/api/health", { signal: AbortSignal.timeout(800) });
-    if (response.ok) return new LiveApiSource();
+    if (response.ok && response.headers.get("content-type")?.includes("application/json")) {
+      const health = (await response.json()) as { ok?: boolean; mode?: string };
+      if (health.ok && health.mode === "live") return new LiveApiSource();
+    }
   } catch {
     /* static hosting has no API */
   }

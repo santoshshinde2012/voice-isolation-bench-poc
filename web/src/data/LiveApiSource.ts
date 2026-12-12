@@ -1,4 +1,4 @@
-import type { Catalog, RunDocument, RunRequest, RunSummary } from "../domain/types";
+import type { KrispMode, Catalog, RunDocument, RunRequest, RunSummary } from "../domain/types";
 import type { BenchmarkDataSource } from "./BenchmarkDataSource";
 import { ApiError } from "./errors";
 
@@ -33,8 +33,9 @@ export class LiveApiSource implements BenchmarkDataSource {
     return readJson(`/api/runs/${encodeURIComponent(id)}`);
   }
 
-  runPreset(name: string): Promise<RunDocument> {
-    return readJson(`/api/presets/${encodeURIComponent(name)}`, { method: "POST" });
+  runPreset(name: string, krisp?: KrispMode): Promise<RunDocument> {
+    const query = krisp ? `?krisp=${encodeURIComponent(krisp)}` : "";
+    return readJson(`/api/presets/${encodeURIComponent(name)}${query}`, { method: "POST" });
   }
 
   runUploads(request: RunRequest): Promise<RunDocument> {
@@ -46,6 +47,7 @@ export class LiveApiSource implements BenchmarkDataSource {
     body.set("telephony", form.telephony ? "true" : "false");
     body.set("monthly_hours", String(form.monthlyHours));
     body.set("network", form.network);
+    body.set("krisp", form.krisp);
     body.set("transcripts", form.transcripts);
     for (const item of form.compliance) body.append("compliance", item);
     return readJson("/api/runs", { method: "POST", body });

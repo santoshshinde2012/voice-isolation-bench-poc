@@ -3,6 +3,8 @@ PY      ?= .venv/bin/python
 UV      ?= uv
 CONFIG  ?= configs/default.yaml
 PORT    ?= 7861
+MODE    ?= raw
+LIVE_PY ?= .cache/live-agent/bin/python
 INPUT   ?= data/picker_demo/mixed
 BUDGET  ?= 100
 SCENARIO ?= any
@@ -10,7 +12,7 @@ SCENARIO ?= any
 CAFFEINATE := $(shell command -v caffeinate >/dev/null 2>&1 && echo caffeinate -i)
 
 .DEFAULT_GOAL := help
-.PHONY: help setup lint format typecheck test test-e2e check data bench enterprise report all web-build app pick clean
+.PHONY: help setup lint format typecheck test test-e2e check data bench enterprise report all web-build app live-agent-setup live-agent phone pick clean
 
 help:           ## list targets
 	@grep -E '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -59,6 +61,19 @@ web-build:      ## install frontend deps and build the static app into web/dist
 
 app: web-build  ## start the picker web app on http://127.0.0.1:$(PORT)
 	$(PY) -m vibench app --config $(CONFIG) --port $(PORT)
+
+live-agent-setup: ## install the optional live Pipecat runtime in an isolated environment
+	@test -x "$(LIVE_PY)" || $(UV) venv --python 3.11 .cache/live-agent
+	$(UV) pip install --python $(LIVE_PY) -r examples/live_agent/requirements.txt
+
+live-agent:     ## run a local WebRTC agent (MODE=raw, isolated, or split)
+	@agent_port=$$(PYTHONPATH=src $(LIVE_PY) -c 'import sys; from vibench.live_agent import AGENT_PORTS; port = AGENT_PORTS.get(sys.argv[1]); sys.exit("MODE must be raw, isolated, or split.") if port is None else print(port)' "$(MODE)") && \
+	VIBENCH_AGENT_MODE="$(MODE)" PYTHONPATH=src $(LIVE_PY) -m examples.live_agent.bot \
+		--transport webrtc --host 127.0.0.1 --port "$$agent_port" \
+		--allowed-origins "http://127.0.0.1:$$agent_port"
+
+phone:          ## receive inbound Twilio calls on the phone runner at port 7866
+	PYTHONPATH=src $(LIVE_PY) -m examples.live_agent.phone
 
 pick:           ## pick from the CLI: make pick INPUT=my_calls BUDGET=100 SCENARIO=phone
 	$(PY) -m vibench pick --config $(CONFIG) --input $(INPUT) --budget-ms $(BUDGET) --scenario $(SCENARIO)

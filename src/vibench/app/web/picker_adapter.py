@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Protocol
 
-from vibench.app.web.models import PickCommand, RunDocument
+from vibench.app.web.models import KrispSelection, PickCommand, RunDocument
 from vibench.app.web.presenter import present_run
 from vibench.app.web.repository import ApiLinks
 from vibench.picker.service import PickerService, make_request, parse_pasted_transcripts
@@ -15,7 +15,7 @@ from vibench.picker.service import PickerService, make_request, parse_pasted_tra
 class PickerPort(Protocol):
     """Start a pick. Implementations own the engine; callers only see a document."""
 
-    def run_preset(self, name: str) -> RunDocument: ...
+    def run_preset(self, name: str, krisp: KrispSelection = "auto") -> RunDocument: ...
 
     def run_uploads(self, files: Sequence[Path], command: PickCommand) -> RunDocument: ...
 
@@ -26,8 +26,8 @@ class ServicePicker:
     def __init__(self, service: PickerService) -> None:
         self._service = service
 
-    def run_preset(self, name: str) -> RunDocument:
-        saved = self._service.pick_preset(name)
+    def run_preset(self, name: str, krisp: KrispSelection = "auto") -> RunDocument:
+        saved = self._service.pick_preset(name, include_krisp=krisp != "off")
         return present_run(saved, ApiLinks(str(saved.meta["run_id"])))
 
     def run_uploads(self, files: Sequence[Path], command: PickCommand) -> RunDocument:
@@ -38,6 +38,7 @@ class ServicePicker:
             command.monthly_hours,
             command.compliance,
             command.network,
+            include_krisp=command.krisp != "off",
         )
         saved = self._service.pick_uploads(
             files,

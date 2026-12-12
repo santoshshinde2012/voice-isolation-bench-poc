@@ -5,9 +5,12 @@ Read from the typed bench config. Nothing here starts a run.
 
 from __future__ import annotations
 
-from vibench.app.web.models import Catalog, NamedChoice, PresetInfo
+from collections.abc import Mapping
+
+from vibench.app.web.models import Catalog, KrispCapability, NamedChoice, PresetInfo
 from vibench.config import BenchConfig
 from vibench.picker.enterprise import REQUIREMENTS
+from vibench.picker.factory import offline
 from vibench.picker_config import SCENARIOS
 
 SCENARIO_LABELS = {
@@ -18,8 +21,18 @@ SCENARIO_LABELS = {
 }
 
 
-def catalog_from_config(cfg: BenchConfig) -> Catalog:
-    """Choices the UI can offer without importing the benchmark runner."""
+def _krisp_capability(cfg: BenchConfig, env: Mapping[str, str]) -> KrispCapability:
+    picker = cfg.picker
+    if "krisp" not in picker.options:
+        return KrispCapability(status="disabled")
+    model = picker.krisp_api.model
+    if not env.get(picker.krisp_api.api_key_env, "").strip():
+        return KrispCapability(status="key_required", model=model)
+    return KrispCapability(status="offline" if offline(env) else "ready", model=model)
+
+
+def catalog_from_config(cfg: BenchConfig, env: Mapping[str, str] | None = None) -> Catalog:
+    """Available choices and credentials presence without loading or contacting providers."""
     presets: list[PresetInfo] = []
     for name, preset in cfg.picker.demo_presets.items():
         bits = [preset.kind.replace("_", " ")]
@@ -43,4 +56,6 @@ def catalog_from_config(cfg: BenchConfig) -> Catalog:
         default_network=cfg.picker.enterprise.default_network,
         default_monthly_hours=float(cfg.picker.monthly_hours),
         voice_budget_ms=300,
+        max_recordings=cfg.picker.max_files,
+        krisp=_krisp_capability(cfg, env or {}),
     )

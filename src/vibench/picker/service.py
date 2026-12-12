@@ -50,6 +50,8 @@ def make_request(
     monthly_hours: float | None = None,
     compliance: Sequence[str] = (),
     network: str = "",
+    *,
+    include_krisp: bool = True,
 ) -> PickRequest:
     """Validate user input into a :class:`PickRequest` (0 or less means 'not set')."""
     if scenario not in SCENARIOS:
@@ -68,6 +70,7 @@ def make_request(
         monthly_hours=float(monthly_hours or 0.0),
         compliance=tuple(dict.fromkeys(compliance)),
         network=network or "",
+        include_krisp=include_krisp,
     )
 
 
@@ -187,7 +190,9 @@ class PickerService:
         finally:
             shutil.rmtree(staging, ignore_errors=True)
 
-    def pick_preset(self, name: str, *, progress: Progress | None = None) -> SavedRun:
+    def pick_preset(
+        self, name: str, *, progress: Progress | None = None, include_krisp: bool = True
+    ) -> SavedRun:
         preset = self.presets.get(name)
         if preset is None:
             raise InputError(f"unknown demo preset {name!r}; known: {sorted(self.presets)}")
@@ -196,7 +201,12 @@ class PickerService:
         if progress:
             progress(0.0, f"preparing {preset.label}")
         folder = self._demo_factory(preset)
-        request = make_request(preset.budget_ms, preset.scenario, preset.telephony_check)
+        request = make_request(
+            preset.budget_ms,
+            preset.scenario,
+            preset.telephony_check,
+            include_krisp=include_krisp,
+        )
         return self.pick_folder(folder, request, progress=progress)
 
     def list_runs(self) -> list[str]:

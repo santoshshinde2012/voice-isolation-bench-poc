@@ -1,14 +1,17 @@
+import { useId } from "react";
+
 export function BrandMark() {
+  const gradient = useId();
   return (
-    <svg width="36" height="36" viewBox="0 0 38 38" aria-hidden="true" className="shrink-0">
-      <rect width="38" height="38" rx="10" fill="#0F3F7D" />
-      <g strokeLinecap="round" strokeWidth="2.6">
-        <line x1="9" y1="16" x2="9" y2="22" stroke="#FFFFFF" strokeOpacity="0.45" />
-        <line x1="14" y1="12" x2="14" y2="26" stroke="#FFFFFF" strokeOpacity="0.7" />
-        <line x1="19" y1="8" x2="19" y2="30" stroke="#FFFFFF" />
-        <line x1="24" y1="12" x2="24" y2="26" stroke="#0D9488" />
-        <line x1="29" y1="16" x2="29" y2="22" stroke="#FFFFFF" strokeOpacity="0.45" />
-      </g>
+    <svg width="31" height="31" viewBox="0 0 36 36" aria-hidden="true" className="shrink-0">
+      <defs>
+        <linearGradient id={gradient} x1="2" y1="30" x2="31" y2="3" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#4338ca" />
+          <stop offset="1" stopColor="#7668f5" />
+        </linearGradient>
+      </defs>
+      <rect width="36" height="36" rx="10" fill={`url(#${gradient})`} />
+      <path d="M8 16v4m5-8v12m5-16v20m5-16v12m5-8v4" stroke="#fff" strokeWidth="2" strokeLinecap="round" />
     </svg>
   );
 }

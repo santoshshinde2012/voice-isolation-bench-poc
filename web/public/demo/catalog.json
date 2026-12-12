@@ -68,5 +68,7 @@
   ],
   "defaultNetwork": "us_hosted",
   "defaultMonthlyHours": 0.0,
-  "voiceBudgetMs": 300.0
+  "voiceBudgetMs": 300.0,
+  "maxRecordings": 20,
+  "krisp": {"status": "key_required", "model": "VIVA-tel"}
 }

@@ -14,6 +14,7 @@ Tone = Literal["good", "bad", "flat"]
 Level = Literal["warn", "info", "ok"]
 PlayerRole = Literal["raw", "recommended", "other"]
 Status = Literal["pass", "conditional", "fail", "not measured"]
+KrispSelection = Literal["auto", "live", "off"]
 
 
 def _camel(name: str) -> str:
@@ -42,6 +43,11 @@ class PresetInfo(APIModel):
     detail: str
 
 
+class KrispCapability(APIModel):
+    status: Literal["ready", "key_required", "offline", "disabled"]
+    model: str | None = None
+
+
 class Catalog(APIModel):
     presets: list[PresetInfo]
     scenarios: list[NamedChoice]
@@ -50,6 +56,8 @@ class Catalog(APIModel):
     default_network: str
     default_monthly_hours: float
     voice_budget_ms: float = 300
+    max_recordings: int | None = None
+    krisp: KrispCapability = Field(default_factory=lambda: KrispCapability(status="disabled"))
 
 
 class RunSummary(APIModel):
@@ -299,6 +307,11 @@ class FormState(APIModel):
     network: str
 
 
+class KrispRun(APIModel):
+    mode: Literal["api", "cache_only", "published", "not_included"]
+    measured: bool
+
+
 class RunDocument(APIModel):
     id: str
     created: str
@@ -333,6 +346,7 @@ class RunDocument(APIModel):
     vad: VadView
     downloads: list[DownloadLink]
     form: FormState
+    krisp: KrispRun | None = None
 
 
 class PickCommand(APIModel):
@@ -343,6 +357,7 @@ class PickCommand(APIModel):
     compliance: list[str] = Field(default_factory=list)
     network: str = ""
     transcripts: str = ""
+    krisp: KrispSelection = "auto"
 
 
 def summary_from_document(doc: RunDocument) -> RunSummary:

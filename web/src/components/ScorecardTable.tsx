@@ -1,48 +1,50 @@
 import type { Scorecard } from "../domain/types";
+import { DataTable, type Column } from "./DataTable";
 import { StatusBadge } from "./StatusBadge";
 
-export function ScorecardTable({ cards }: { cards: Scorecard[] }) {
-  const dims = cards[0]?.dims.map((dim) => dim.name) ?? [];
-  return (
-    <div className="w-full min-w-0">
-      <table className="w-full table-fixed border-separate border-spacing-0">
-        <thead>
-          <tr>
-            {["Deployment", ...dims, "Overall"].map((header) => (
-              <th
-                key={header}
-                className="type-th whitespace-normal border-b border-line bg-surface px-1.5 py-2 text-left"
-              >
-                {header}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {cards.map((card) => (
-            <tr key={card.deployment} className={card.recommended ? "bg-[#F5F9FF]" : undefined}>
-              <td className="border-b border-[#EEF2F6] px-2.5 py-2">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="type-name">{card.label}</span>
-                  {card.recommended ? (
-                    <span className="rounded-full border border-[#BFDBFE] bg-[#EFF6FF] px-2 py-0.5 text-[11px] font-semibold text-navy">
-                      Best fit
-                    </span>
-                  ) : null}
-                </div>
-              </td>
-              {card.dims.map((dim) => (
-                <td key={dim.name} className="border-b border-[#EEF2F6] px-2.5 py-2 text-center">
-                  <StatusBadge status={dim.status} title={dim.note} />
-                </td>
-              ))}
-              <td className="border-b border-[#EEF2F6] px-2.5 py-2 text-center">
-                <StatusBadge status={card.overall} />
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
+export function ScorecardTable({ cards, showEvidence = false }: {
+  cards: Scorecard[];
+  showEvidence?: boolean;
+}) {
+  const dimensions = [...new Set(cards.flatMap((card) => card.dims.map((dim) => dim.name)))];
+  const columns: Column<Scorecard>[] = [
+    {
+      key: "deployment",
+      header: "Deployment",
+      rowHeader: true,
+      minWidth: 160,
+      render: (card) => (
+        <div className="grid justify-items-start gap-1">
+          <span>{card.label}</span>
+          {card.recommended && <span className="result-indicator" data-tone="accent">Best fit</span>}
+        </div>
+      ),
+    },
+    {
+      key: "overall",
+      header: "Overall",
+      render: (card) => <StatusBadge status={card.overall} />,
+    },
+    ...dimensions.map((name): Column<Scorecard> => ({
+      key: name,
+      header: name,
+      render: (card) => {
+        const dim = card.dims.find((item) => item.name === name);
+        if (!dim) return <StatusBadge status="not measured" />;
+        if (showEvidence && dim.note) {
+          return (
+            <details className="result-evidence">
+              <summary aria-label={`${card.label} · ${name} · ${dim.status}`}>
+                <StatusBadge status={dim.status} />
+              </summary>
+              <p>{dim.note}</p>
+            </details>
+          );
+        }
+        return <StatusBadge status={dim.status} title={dim.note} />;
+      },
+    })),
+  ];
+  return <DataTable label="Deployment readiness scorecard" columns={columns} rows={cards}
+    rowKey={(card) => card.deployment} highlight={(card) => card.recommended} />;
 }
