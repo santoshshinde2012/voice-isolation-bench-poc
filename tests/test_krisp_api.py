@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from collections.abc import Mapping
 from typing import Any
 
@@ -87,8 +88,12 @@ class FakeWs:
         self.inbox.append(pcm.astype("<i2").tobytes())
 
     def recv(self, timeout: float | None = None) -> str | bytes:
-        if not self.inbox:
-            raise TimeoutError
+        # Block up to the caller's timeout so a slow sender thread is not a false timeout.
+        deadline = time.monotonic() + (0.0 if timeout is None else timeout)
+        while not self.inbox:
+            if time.monotonic() >= deadline:
+                raise TimeoutError
+            time.sleep(0.001)
         return self.inbox.pop(0)
 
     def close(self) -> None:
@@ -105,7 +110,7 @@ class FakeConnect:
         return self.sockets.pop(0)
 
 
-CFG = KrispApiConfig(pace=0.0, recv_timeout_s=0.01, backoff_s=0.0, max_align_ms=0.0)
+CFG = KrispApiConfig(pace=0.0, recv_timeout_s=0.5, backoff_s=0.0, max_align_ms=0.0)
 
 
 def clip(seconds: float = 0.1) -> AudioClip:

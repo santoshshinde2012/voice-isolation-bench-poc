@@ -1,0 +1,72 @@
+{
+  "presets": [
+    {
+      "name": "mixed",
+      "label": "Sample mixed set",
+      "detail": "mixed \u00b7 budget 100 ms"
+    },
+    {
+      "name": "krisp",
+      "label": "Sample Krisp set",
+      "detail": "krisp \u00b7 budget 100 ms"
+    },
+    {
+      "name": "telephony",
+      "label": "Telephony check (8 kHz)",
+      "detail": "conversation \u00b7 budget 100 ms \u00b7 Phone calls \u00b7 8 kHz check"
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "any",
+      "label": "Any environment"
+    },
+    {
+      "id": "phone",
+      "label": "Phone calls"
+    },
+    {
+      "id": "call_center",
+      "label": "Call center"
+    },
+    {
+      "id": "open_office",
+      "label": "Open office"
+    }
+  ],
+  "compliance": [
+    {
+      "id": "hipaa",
+      "label": "HIPAA"
+    },
+    {
+      "id": "pci_dss",
+      "label": "PCI-DSS"
+    },
+    {
+      "id": "gdpr_eu_residency",
+      "label": "GDPR / EU data residency"
+    },
+    {
+      "id": "zero_egress",
+      "label": "Air-gapped / zero audio egress"
+    },
+    {
+      "id": "soc2",
+      "label": "SOC 2"
+    }
+  ],
+  "networks": [
+    {
+      "id": "us_hosted",
+      "label": "Agent hosted in a US region"
+    },
+    {
+      "id": "india_to_us",
+      "label": "Agent hosted in India, API in the US"
+    }
+  ],
+  "defaultNetwork": "us_hosted",
+  "defaultMonthlyHours": 0.0,
+  "voiceBudgetMs": 300.0
+}

@@ -10,7 +10,7 @@ SCENARIO ?= any
 CAFFEINATE := $(shell command -v caffeinate >/dev/null 2>&1 && echo caffeinate -i)
 
 .DEFAULT_GOAL := help
-.PHONY: help setup lint format typecheck test test-e2e check data bench enterprise report all app pick clean
+.PHONY: help setup lint format typecheck test test-e2e check data bench enterprise report all web-build app pick clean
 
 help:           ## list targets
 	@grep -E '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -54,7 +54,10 @@ report:         ## summaries, charts, audio samples and outputs/report.md
 
 all: data bench enterprise report   ## data, benchmark, enterprise checks and report
 
-app:            ## start the picker web app on http://127.0.0.1:$(PORT)
+web-build:      ## install frontend deps and build the static app into web/dist
+	cd web && npm install && npm run build
+
+app: web-build  ## start the picker web app on http://127.0.0.1:$(PORT)
 	$(PY) -m vibench app --config $(CONFIG) --port $(PORT)
 
 pick:           ## pick from the CLI: make pick INPUT=my_calls BUDGET=100 SCENARIO=phone

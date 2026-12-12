@@ -1,0 +1,320 @@
+"""JSON API and presenter tests. They replay fixtures and never call a paid isolation API."""
+
+from __future__ import annotations
+
+import json
+import wave
+from pathlib import Path
+
+from starlette.testclient import TestClient
+
+from vibench.app.web.catalog import catalog_from_config
+from vibench.app.web.http import create_app
+from vibench.app.web.models import Catalog, PickCommand, RunDocument
+from vibench.app.web.paths import demo_dir
+from vibench.app.web.presenter import present_run
+from vibench.app.web.repository import ApiLinks, StaticDemoStore
+from vibench.config import load_config
+from vibench.datasets.user_folder import InputError
+from vibench.picker.service import SavedRun
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _links() -> ApiLinks:
+    return ApiLinks("r1")
+
+
+def _run(folder: Path) -> SavedRun:
+    meta = {
+        "run_id": "r1",
+        "created": "2026-12-01T00:00:00Z",
+        "scenario": "phone",
+        "budget_ms": 100.0,
+        "telephony_check": True,
+        "monthly_hours": 500.0,
+        "headline": "Recommended: DFN, split.",
+        "reasons": ["because"],
+        "caveats": ["small"],
+        "advice": [
+            {
+                "level": "warn",
+                "code": "telephony",
+                "title": "Bypass on 8 kHz telephony",
+                "text": "t",
+            },
+            {
+                "level": "info",
+                "code": "sample_size",
+                "title": "Small sample (2 files)",
+                "text": "s",
+            },
+            {"level": "ok", "code": "onset", "title": "Turn onsets intact", "text": "o"},
+        ],
+        "best": {
+            "option": "deepfilternet",
+            "label": "DFN",
+            "placement": "split",
+            "score": "0.810",
+            "wer_pct": "13.48",
+            "false_barge_ins_per_min": "1.76",
+            "bystander_per_min": "1.76",
+            "latency_ms": "41",
+        },
+        "options": {"raw": "Raw", "deepfilternet": "DFN"},
+        "inputs": [{"file": "a.wav"}, {"file": "b.wav"}],
+        "audio": {"a": {"raw": "audio/a/raw.wav", "deepfilternet": "audio/a/deepfilternet.wav"}},
+        "diffs": {
+            "a": [
+                {
+                    "config_id": "raw/none",
+                    "label": "Raw",
+                    "tokens": [["ok", "hi"], ["bystander", "tv"]],
+                    "counts": {"bystander": 1},
+                }
+            ]
+        },
+        "telephony": {
+            "bypass": True,
+            "summary": [{"rank": "1", "label": "Raw", "placement": "none"}],
+        },
+        "sweeps": [{"label": "DFN", "threshold": "0.35", "miss_pct": "4", "cost": "9"}],
+        "costs": [
+            {"name": "DFN", "kind": "local", "rtf": "0.05", "cores": "0.33", "usd_per_month": ""},
+            {
+                "name": "Cloud",
+                "kind": "api",
+                "rtf": "",
+                "cores": "",
+                "usd_per_month": "300.06",
+                "note": "list",
+            },
+        ],
+        "plan": {
+            "isolation": {
+                "option": "deepfilternet",
+                "label": "DFN",
+                "placement_meaning": "split path meaning",
+                "comfort_noise_dbfs": -60,
+                "bypass_on_8khz_telephony": False,
+            },
+            "vad": {
+                "input": "isolated",
+                "threshold": 0.5,
+                "min_silence_ms": 200,
+                "min_speech_ms": 100,
+                "speech_pad_ms": 30,
+            },
+            "stt": {"input": "raw", "vad_filter": True},
+            "notes": ["because"],
+        },
+        "enterprise": {
+            "network": "us_hosted",
+            "network_label": "Agent hosted in a US region",
+            "requirements": ["hipaa"],
+            "recommended": "deepfilternet",
+            "recommendation": "Best fit: DFN.",
+            "latency": [
+                {
+                    "label": "DFN",
+                    "algorithmic_ms": 40,
+                    "compute_p50_ms": 1,
+                    "compute_p95_ms": 1.5,
+                    "network_p50_ms": 0,
+                    "network_p95_ms": 0,
+                    "total_p50_ms": 41,
+                    "total_p95_ms": 41.5,
+                    "budget_share_pct": {"300": 14, "500": 8},
+                    "verdict": {"status": "pass", "note": "inside 300 ms"},
+                }
+            ],
+            "capacity": [],
+            "compliance": [],
+            "scorecards": [
+                {
+                    "deployment": "deepfilternet",
+                    "label": "DFN",
+                    "overall": "pass",
+                    "dims": {
+                        name: {"status": "pass", "note": "ok"}
+                        for name in (
+                            "Quality",
+                            "Latency",
+                            "Scale and cost",
+                            "Compliance",
+                            "Reliability",
+                            "Integration",
+                        )
+                    },
+                }
+            ],
+            "assumptions": ["planning"],
+            "sources": [],
+        },
+    }
+    summary = [
+        {
+            "rank": "1",
+            "option": "deepfilternet",
+            "label": "DFN",
+            "placement": "split",
+            "score": "0.810",
+            "wer_pct": "13.48",
+            "false_barge_ins_per_min": "1.76",
+            "bystander_per_min": "1.76",
+            "latency_ms": "41",
+        },
+        {
+            "rank": "2",
+            "option": "raw",
+            "label": "Raw",
+            "placement": "none",
+            "score": "0.400",
+            "wer_pct": "26.33",
+            "false_barge_ins_per_min": "3.53",
+            "bystander_per_min": "79.36",
+            "latency_ms": "0",
+        },
+        {
+            "rank": "",
+            "option": "noisereduce",
+            "label": "nr",
+            "placement": "split",
+            "wer_pct": "30",
+            "latency_ms": "2012",
+            "bystander_per_min": "10",
+            "false_barge_ins_per_min": "1",
+            "excluded_reason": "over the latency budget",
+        },
+    ]
+    (folder / "summary.csv").write_text("rank,option\n", encoding="utf-8")
+    return SavedRun(folder, meta, summary)
+
+
+def test_presenter_builds_kpis_architecture_and_chart_groups(tmp_path: Path) -> None:
+    document = present_run(_run(tmp_path), _links())
+    payload = json.loads(document.model_dump_json(by_alias=True))
+    assert payload["kpis"][0]["tone"] == "good"
+    assert "26.33" in payload["kpis"][0]["delta"]
+    assert payload["kpis"][3]["delta"] == "Within 100 ms budget"
+    assert payload["architecture"]["steps"][0]["title"] == "Caller"
+    assert len(payload["architecture"]["steps"]) == 5
+    groups = {point["id"]: point["group"] for point in payload["points"]}
+    assert groups["deepfilternet/split"] == "recommended"
+    assert groups["raw/none"] == "raw"
+    assert groups["noisereduce/split"] == "excluded"
+    assert payload["points"][2]["latencyChart"] is False
+    assert payload["insightPills"][0]["level"] == "warn"
+    assert "Turn onsets intact" not in {pill["title"] for pill in payload["insightPills"]}
+    assert payload["costs"]["cards"][1]["value"] == "0.33"
+    assert payload["costs"]["cards"][1]["unit"] == "vCPU at peak"
+    assert payload["listen"][0]["players"][0]["role"] == "raw"
+    assert "NaN" not in document.model_dump_json()
+
+
+def test_shipped_demo_matches_the_contract_and_catalog() -> None:
+    demo = demo_dir()
+    document = RunDocument.model_validate_json((demo / "runs" / "enterprise-demo.json").read_text())
+    assert document.voice_budget_ms == 300
+    assert document.hero is not None and document.hero.score == 0.912
+    assert len(document.kpis) == 4
+    assert len(document.architecture.steps) == 5 if document.architecture else 0
+    assert any(bar.total_p95_ms > 300 for bar in document.latency_bars)
+    catalog = Catalog.model_validate_json((demo / "catalog.json").read_text())
+    live = catalog_from_config(load_config(ROOT / "configs" / "default.yaml"))
+    assert catalog.model_dump() == live.model_dump()
+    assert (demo / "audio" / "call-01" / "raw.wav").is_file()
+
+
+class _Picker:
+    def __init__(self, document: RunDocument) -> None:
+        self.document = document
+        self.presets: list[str] = []
+        self.files: list[str] = []
+
+    def run_preset(self, name: str) -> RunDocument:
+        if name != "mixed":
+            raise InputError(f"unknown demo preset {name!r}")
+        self.presets.append(name)
+        return self.document
+
+    def run_uploads(self, files: list[Path], command: PickCommand) -> RunDocument:
+        if command.scenario not in {"any", "phone", "call_center", "open_office"}:
+            raise InputError("scenario must be one of the known names")
+        self.files = [path.name for path in files]
+        return self.document
+
+
+def _client(tmp_path: Path, picker: _Picker) -> TestClient:
+    tiny = Catalog.model_validate(
+        {
+            "presets": [{"name": "mixed", "label": "Mixed demo", "detail": "mixed"}],
+            "scenarios": [{"id": "phone", "label": "Phone calls"}],
+            "compliance": [{"id": "hipaa", "label": "HIPAA"}],
+            "networks": [{"id": "us_hosted", "label": "US"}],
+            "defaultNetwork": "us_hosted",
+            "defaultMonthlyHours": 0,
+            "voiceBudgetMs": 300,
+        }
+    )
+    app = create_app(store=StaticDemoStore(demo_dir()), picker=picker, catalog=tiny, dist=tmp_path)
+    return TestClient(app)
+
+
+def test_api_serves_health_catalog_and_demo_without_a_backend_engine(tmp_path: Path) -> None:
+    document = RunDocument.model_validate_json(
+        (demo_dir() / "runs" / "enterprise-demo.json").read_text()
+    )
+    client = _client(tmp_path, _Picker(document))
+    assert client.get("/api/health").json() == {"ok": True, "mode": "live"}
+    listed = client.get("/api/runs").json()
+    assert listed[0]["id"] == "enterprise-demo"
+    body = client.get("/api/runs/enterprise-demo").json()
+    assert body["hero"]["label"] == "Krisp Voice Isolation"
+    missing = client.get("/api/runs/does-not-exist")
+    assert missing.status_code == 404
+    audio = client.get("/api/runs/enterprise-demo/audio/call-01/raw")
+    assert audio.status_code == 200
+    assert audio.content[:4] == b"RIFF"
+    blocked = client.get("/api/runs/enterprise-demo/audio/..%2F..%2Fetc/passwd")
+    assert blocked.status_code == 404
+    report = client.get("/api/runs/enterprise-demo/downloads/report.md")
+    assert report.status_code == 200
+    assert b"Krisp API" not in report.content or b"does not call" in report.content
+
+
+def test_upload_and_preset_validate_before_any_model_load(tmp_path: Path) -> None:
+    document = present_run(_run(tmp_path), _links())
+    picker = _Picker(document)
+    client = _client(tmp_path, picker)
+    empty = client.post("/api/runs", data={"scenario": "phone"})
+    assert empty.status_code == 400
+    assert picker.files == []
+    wav = tmp_path / "call.wav"
+    with wave.open(str(wav), "w") as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(2)
+        handle.setframerate(16000)
+        handle.writeframes(b"\x00\x00" * 160)
+    ok = client.post(
+        "/api/runs",
+        data={"scenario": "phone", "budget_ms": "100", "telephony": "true"},
+        files={"files": ("call.wav", wav.read_bytes(), "audio/wav")},
+    )
+    assert ok.status_code == 200
+    assert picker.files == ["call.wav"]
+    bad = client.post("/api/presets/nope")
+    assert bad.status_code == 400
+    assert "unknown demo preset" in bad.json()["error"]
+    good = client.post("/api/presets/mixed")
+    assert good.status_code == 200
+    assert picker.presets == ["mixed"]
+
+
+def test_web_package_does_not_reference_the_krisp_client() -> None:
+    text = "\n".join(
+        path.read_text(encoding="utf-8") for path in (ROOT / "src/vibench/app/web").glob("*.py")
+    )
+    assert "enhancers.krisp_api" not in text
+    assert "KRISP_API_KEY" not in text
+    assert "streaming.krisp.ai" not in text

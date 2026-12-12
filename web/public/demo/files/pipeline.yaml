@@ -1,0 +1,9 @@
+isolation:
+  option: krisp
+  placement: split
+vad:
+  input: isolated
+  threshold: 0.5
+stt:
+  input: raw
+  vad_filter: true
