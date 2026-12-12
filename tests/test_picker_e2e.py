@@ -132,6 +132,13 @@ def test_service_round_trip(tmp_path: Path) -> None:
     assert service.load(run.meta["run_id"]).summary[0]["option"] == "raw"
     assert run.audio_for("call1")["raw"].exists()
 
+    local = service.pick_uploads(
+        sorted(inputs.iterdir()), make_request(0, "any", include_krisp=False)
+    )
+    assert set(local.meta["options"]) == {"raw"}
+    assert {row["option"] for row in local.summary} == {"raw"}
+    assert "krisp" in {option.name for option in service.engine().c.options}
+
 
 @pytest.mark.skipif(os.environ.get("VIBENCH_E2E") != "1", reason="set VIBENCH_E2E=1")
 def test_pick_with_real_models_on_local_mixes(tmp_path: Path) -> None:

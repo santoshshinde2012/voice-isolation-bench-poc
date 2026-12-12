@@ -1,41 +1,33 @@
+import { workspaceHref } from "../domain/workspaceRoute";
+import "./result-views.css";
+
 export interface TabItem {
   id: string;
   label: string;
+  inDetails?: boolean;
 }
 
-export function TabNav({
-  tabs,
-  active,
-  onChange,
-}: {
+export function TabNav({ tabs, active, runId, onChange }: {
   tabs: TabItem[];
   active: string;
+  runId: string;
   onChange: (id: string) => void;
 }) {
+  const section = tabs.some((tab) => tab.id === active && tab.inDetails) ? "details" : active;
   return (
-    <nav
-      aria-label="Sections"
-      className="flex w-max max-w-full flex-nowrap items-center gap-1 overflow-visible rounded-[10px] border border-line bg-surface p-1"
-    >
-      {tabs.map((tab) => {
-        const selected = tab.id === active;
-        return (
-          <button
-            key={tab.id}
-            type="button"
-            role="tab"
-            aria-selected={selected}
-            onClick={() => onChange(tab.id)}
-            className={`type-control whitespace-nowrap rounded-md px-2.5 py-[7px] leading-none ${
-              selected
-                ? "bg-navy font-semibold text-white shadow-[0_1px_2px_rgba(15,63,125,0.25)]"
-                : "font-medium text-body hover:bg-[#EEF2F6] hover:text-ink"
-            }`}
-          >
-            {tab.label}
-          </button>
-        );
-      })}
+    <nav aria-label="Benchmark results" className="result-nav">
+      {tabs.filter((tab) => !tab.inDetails).map((tab) => (
+        <a key={tab.id}
+          href={workspaceHref({ screen: "results", runId, view: tab.id })}
+          aria-current={section === tab.id ? "page" : undefined}
+          onClick={(event) => {
+            if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+            event.preventDefault();
+            onChange(tab.id);
+          }}>
+          {tab.label}
+        </a>
+      ))}
     </nav>
   );
 }

@@ -1,0 +1,377 @@
+.tradeoffs {
+  container-type: inline-size;
+  display: grid;
+  gap: .8rem;
+  color: var(--color-ink, #17243a);
+}
+
+.tradeoffs-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .45rem 1rem;
+}
+
+.tradeoffs h3,
+.tradeoff-card h4 {
+  margin: 0;
+  font-weight: 650;
+  letter-spacing: -.025em;
+}
+
+.tradeoffs h3 {
+  font-size: 1.18rem;
+}
+
+.tradeoffs p,
+.latency-visual p {
+  margin: 0;
+  color: var(--color-body, #475569);
+}
+
+.tradeoff-cards {
+  display: grid;
+  align-items: start;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .85rem;
+}
+
+@container (min-width: 800px) {
+  .tradeoff-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.tradeoff-card {
+  display: flex;
+  flex-direction: column;
+  gap: .65rem;
+  min-width: 0;
+  padding: clamp(.9rem, 3cqw, 1.15rem);
+  border: 1px solid var(--color-line, #dce4e4);
+  border-radius: 1rem;
+  background: var(--bench-card, #fff);
+}
+
+.tradeoff-card h4 {
+  font-size: 1rem;
+}
+
+.chart-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: .3rem .75rem;
+}
+
+.chart-limit-label {
+  display: inline-flex;
+  align-items: center;
+  gap: .38rem;
+  color: var(--color-body, #475569);
+  font-size: .76rem;
+  font-weight: 550;
+}
+
+.chart-limit-label::before {
+  width: .85rem;
+  border-top: 1px dashed currentColor;
+  content: "";
+}
+
+.chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .24rem .75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chart-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: .32rem;
+  color: var(--color-body, #475569);
+  font-size: .78rem;
+  font-weight: 550;
+}
+
+.tradeoff-plot {
+  width: 100%;
+  min-width: 0;
+}
+
+.tradeoff-plot svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.chart-axis-name,
+.chart-tick {
+  fill: var(--color-body, #475569);
+  font-family: inherit;
+  font-size: 11px;
+}
+
+.chart-axis-name {
+  font-weight: 650;
+}
+
+.chart-tick {
+  font-variant-numeric: tabular-nums;
+}
+
+.chart-gridline {
+  stroke: #dfe5f1;
+  stroke-width: 1px;
+}
+
+.chart-budget-fill {
+  fill: #edf3ff;
+}
+
+.chart-budget-line {
+  stroke: #496391;
+  stroke-width: 1.35px;
+  stroke-dasharray: 4 4;
+}
+
+.chart-mark {
+  cursor: pointer;
+}
+
+.chart-mark-ring {
+  fill: none;
+  stroke: #087569;
+  stroke-width: 1.8px;
+  opacity: 0;
+}
+
+.chart-mark[data-active] .chart-mark-ring,
+.chart-mark:focus-visible .chart-mark-ring {
+  opacity: 1;
+}
+
+.chart-callouts {
+  pointer-events: none;
+}
+
+.chart-callouts line {
+  stroke: #687e84;
+}
+
+.chart-callouts text {
+  fill: #23324b;
+  stroke: #fff;
+  stroke-width: 3px;
+  paint-order: stroke;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.chart-readout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  justify-content: space-between;
+  gap: .35rem .85rem;
+  margin-top: auto;
+  padding: .6rem .75rem;
+  border-radius: .75rem;
+  background: #f2f5fb;
+}
+
+.chart-readout strong {
+  display: block;
+  color: var(--bench-ink, #202536);
+  font-size: .88rem;
+  overflow-wrap: anywhere;
+}
+
+.chart-readout p,
+.chart-coverage {
+  font-size: .75rem;
+}
+
+.chart-readout dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .45rem .9rem;
+  margin: 0;
+}
+
+.chart-readout dt {
+  color: var(--color-body, #475569);
+  font-size: .72rem;
+}
+
+.chart-readout dd {
+  margin: 0;
+  color: var(--bench-ink, #202536);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.chart-readout-note {
+  flex-basis: 100%;
+}
+
+.chart-empty {
+  padding: 1rem;
+  border: 1px dashed var(--color-line, #dce4e4);
+  border-radius: .7rem;
+  color: var(--color-body, #475569);
+}
+
+.chart-data {
+  border: 1px solid var(--color-line, #dce4e4);
+  border-radius: .8rem;
+  background: var(--bench-card, #fff);
+}
+
+.chart-data summary {
+  cursor: pointer;
+  padding: .75rem 1rem;
+  color: var(--bench-accent, #3158aa);
+  font-size: .85rem;
+  font-weight: 650;
+}
+
+.chart-data-scroll {
+  overflow-x: auto;
+}
+
+.chart-data table {
+  width: 100%;
+  border-collapse: collapse;
+  color: var(--color-body, #475569);
+  font-size: .8rem;
+}
+
+.chart-data th,
+.chart-data td {
+  border-top: 1px solid var(--color-line, #dce4e4);
+  padding: .55rem .75rem;
+  text-align: left;
+  vertical-align: top;
+}
+
+.chart-data th {
+  color: var(--color-ink, #17243a);
+}
+
+.chart-data td:nth-child(n + 2):nth-child(-n + 5) {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.chart-data th span {
+  display: block;
+  color: var(--color-body, #475569);
+  font-weight: 400;
+}
+
+.latency-visual {
+  display: grid;
+  gap: .85rem;
+}
+
+.latency-intro {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .5rem 1rem;
+}
+
+.latency-visual .chart-legend span {
+  width: .7rem;
+  height: .7rem;
+  border-radius: .15rem;
+}
+
+.latency-stage-model {
+  background: #233c5a;
+}
+
+.latency-stage-compute {
+  background: #088277;
+}
+
+.latency-stage-network {
+  background: #9560af;
+}
+
+.latency-bars {
+  display: grid;
+  margin: 0;
+  padding: .6rem .8rem;
+  border: 1px solid var(--color-line, #dce4e4);
+  border-radius: .75rem;
+  background: #f9faff;
+  list-style: none;
+}
+
+.latency-row {
+  display: grid;
+  grid-template-columns: minmax(6.3rem, 8.5rem) minmax(0, 1fr) auto;
+  gap: .65rem;
+  align-items: center;
+  min-height: 2.65rem;
+  color: var(--color-ink, #17243a);
+}
+
+.latency-row + .latency-row {
+  border-top: 1px solid #e7ece8;
+}
+
+.latency-row-label,
+.latency-total {
+  font-size: .83rem;
+  font-weight: 650;
+}
+
+.latency-total {
+  min-width: 5.55em;
+  text-align: end;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.latency-track {
+  position: relative;
+  display: flex;
+  height: .75rem;
+  border-radius: .2rem;
+  background: #edf1ef;
+}
+
+.latency-track > span:first-child {
+  border-radius: .2rem 0 0 .2rem;
+}
+
+.latency-limit {
+  position: absolute;
+  inset-block: -.22rem;
+  display: block;
+  border-left: 1px dashed #234853;
+}
+
+@media (max-width: 520px) {
+  .latency-row {
+    grid-template-columns: 1fr auto;
+    column-gap: .65rem;
+    row-gap: .45rem;
+    padding-block: .55rem;
+  }
+
+  .latency-track {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+}

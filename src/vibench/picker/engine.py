@@ -93,6 +93,7 @@ class PickRequest:
     compliance: tuple[str, ...] = ()
     #: Network profile for cloud APIs ("" = the configured default).
     network: str = ""
+    include_krisp: bool = True
 
 
 @dataclass(frozen=True)
@@ -247,11 +248,11 @@ class PickerEngine:
         utterances: Sequence[Utterance],
         notify: Progress,
         span: tuple[float, float],
+        options: Sequence[OptionSpec],
         *,
         probe: bool,
         stage: str,
     ) -> _PassResult:
-        options = list(self.c.options)
         steps = max(1, len(utterances) * len(options))
         done = 0
         res = _PassResult([], [], [], {}, {"raw": {}}, {})
@@ -374,13 +375,13 @@ class PickerEngine:
         return out
 
     def _rank(
-        self, res: _PassResult, request: PickRequest
+        self, res: _PassResult, request: PickRequest, options: Sequence[OptionSpec]
     ) -> tuple[list[ConfigSummary], Ranking, bool]:
         files = [u.key for u in res.utterances]
         restrict = common_files(res.rows) if self.cfg.partial_policy == "common" else None
         summaries = summarize(
             res.rows,
-            list(self.c.options),
+            options,
             self.cfg.algorithmic_latency_ms,
             self.cfg.chunk_ms,
             files,
@@ -464,19 +465,22 @@ class PickerEngine:
         progress: Progress | None = None,
     ) -> PickRun:
         request = request or PickRequest()
+        options = [
+            option for option in self.c.options if request.include_krisp or option.name != "krisp"
+        ]
         notify = progress or (lambda _f, _m: None)
         utterances = list(dataset.items())
         telephony_on = request.telephony_check and self.c.channel is not None
         main_span = (0.0, 0.6 if telephony_on else 0.95)
-        main = self._pass(utterances, notify, main_span, probe=True, stage="main")
-        summaries, ranking, _pseudo = self._rank(main, request)
+        main = self._pass(utterances, notify, main_span, options, probe=True, stage="main")
+        summaries, ranking, _pseudo = self._rank(main, request, options)
         telephony: TelephonyCheck | None = None
         tel_rows: list[FileMeasurement] = []
         if telephony_on:
             tel_utts = self._telephony_utterances(main.utterances)
-            tel = self._pass(tel_utts, notify, (0.6, 0.95), probe=False, stage="8 kHz")
+            tel = self._pass(tel_utts, notify, (0.6, 0.95), options, probe=False, stage="8 kHz")
             tel_rows = tel.rows
-            _, tel_ranking, tel_pseudo = self._rank(tel, request)
+            _, tel_ranking, tel_pseudo = self._rank(tel, request, options)
             telephony = telephony_verdict(
                 tel_ranking, tel_pseudo, self.cfg.telephony.bypass_margin_wer
             )
@@ -518,7 +522,7 @@ class PickerEngine:
             created=datetime.now(UTC).isoformat(timespec="seconds"),
             request=request,
             inputs=main.inputs,
-            options=list(self.c.options),
+            options=options,
             measurements=main.rows,
             ranking=ranking,
             recommendation=recommendation,
@@ -527,9 +531,7 @@ class PickerEngine:
             telephony=telephony,
             telephony_measurements=tel_rows,
             sweeps=sweeps,
-            costs=estimate_costs(
-                request.monthly_hours, list(self.c.options), summaries, self.cfg.cost
-            ),
+            costs=estimate_costs(request.monthly_hours, options, summaries, self.cfg.cost),
             plan=plan,
             diffs=self._diffs(main, ranking),
             enterprise=assess(

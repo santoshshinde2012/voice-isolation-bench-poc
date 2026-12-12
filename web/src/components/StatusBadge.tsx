@@ -1,26 +1,17 @@
-const STYLE: Record<string, string> = {
-  pass: "bg-[#DCFCE7] text-[#166534]",
-  conditional: "bg-[#FEF3C7] text-[#92400E]",
-  fail: "bg-[#FEE2E2] text-[#991B1B]",
-  "not measured": "bg-[#F1F5F9] text-[#475569]",
-};
+import "./result-views.css";
 
-const LABEL: Record<string, string> = {
-  pass: "Pass",
-  conditional: "Conditional",
-  fail: "Fail",
-  "not measured": "Not measured",
+const STATUS: Record<string, { tone: string; label: string }> = {
+  pass: { tone: "pass", label: "Pass" },
+  conditional: { tone: "warn", label: "Conditional" },
+  fail: { tone: "fail", label: "Fail" },
+  "not measured": { tone: "neutral", label: "Not measured" },
 };
 
 export function StatusBadge({ status, title }: { status: string; title?: string }) {
-  const key = status.trim().toLowerCase();
-  const tone = STYLE[key] ?? "bg-[#F1F5F9] text-[#475569]";
+  const item = STATUS[status.trim().toLowerCase()];
   return (
-    <span
-      title={title}
-      className={`inline-flex items-center whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold ${tone}`}
-    >
-      {LABEL[key] ?? status}
+    <span title={title} className="result-indicator" data-tone={item?.tone}>
+      {item?.label ?? (status || "Not measured")}
     </span>
   );
 }

@@ -19,7 +19,6 @@ tests run against fakes.
 
 from __future__ import annotations
 
-import json
 import logging
 import threading
 import time
@@ -31,64 +30,20 @@ import numpy as np
 
 from vibench.audio import AudioClip, FloatArray, match_length, resample
 from vibench.enhancers.base import ENHANCERS
+from vibench.krisp_protocol import (
+    HttpPost,
+    KrispApiError,
+    KrispSessionTokens,
+    _requests_post,
+    decode_control,
+    expect_ready,
+    voice_isolation_hello,
+)
+from vibench.krisp_protocol import HttpResponse as HttpResponse
+from vibench.krisp_protocol import error_from_payload as error_from_payload
 from vibench.picker_config import KrispApiConfig
 
 log = logging.getLogger(__name__)
-
-# error codes the docs mark as safe to retry (session-level)
-_RETRYABLE_CODES = frozenset(
-    {
-        "internal_server_error",
-        "upstream_connection_failed",
-        "upstream_initialization_failed",
-        "service_shutting_down",
-        "capacity_exhausted",
-        "model_unavailable",
-        "CACHE_UNAVAILABLE",
-        # seen live (HTTP 403 in the error payload) when parallel sessions exceed the plan's
-        # limit; waiting for a session to finish clears it
-        "concurrency_limit_exceeded",
-    }
-)
-
-
-class KrispApiError(RuntimeError):
-    """A clear, key-free error from the Krisp API."""
-
-    def __init__(
-        self,
-        message: str,
-        *,
-        code: str = "unknown",
-        status: int | None = None,
-        retryable: bool = False,
-        retry_after_s: float | None = None,
-        request_id: str | None = None,
-    ) -> None:
-        detail = f"Krisp API error {code}"
-        if status is not None:
-            detail += f" (HTTP {status})"
-        detail += f": {message}"
-        if request_id:
-            detail += f" [request_id {request_id}]"
-        super().__init__(detail)
-        self.code = code
-        self.status = status
-        self.retryable = retryable
-        self.retry_after_s = retry_after_s
-        self.request_id = request_id
-
-
-class HttpResponse(Protocol):
-    status_code: int
-
-    def json(self) -> Any: ...
-
-
-class HttpPost(Protocol):
-    def __call__(
-        self, url: str, *, json: Mapping[str, Any], headers: Mapping[str, str], timeout: float
-    ) -> HttpResponse: ...
 
 
 class WsConnection(Protocol):
@@ -103,15 +58,6 @@ class WsConnect(Protocol):
     def __call__(
         self, url: str, *, headers: Mapping[str, str], open_timeout: float
     ) -> WsConnection: ...
-
-
-def _requests_post(
-    url: str, *, json: Mapping[str, Any], headers: Mapping[str, str], timeout: float
-) -> HttpResponse:
-    import requests
-
-    resp: HttpResponse = requests.post(url, json=dict(json), headers=dict(headers), timeout=timeout)
-    return resp
 
 
 def _websockets_connect(
@@ -156,71 +102,6 @@ def _closed_error(exc: BaseException) -> KrispApiError:
         code=f"ws_close_{code}" if code is not None else "ws_closed",
         retryable=code in (1011, 1012, 1013),
     )
-
-
-def error_from_payload(payload: Mapping[str, Any]) -> KrispApiError:
-    """Build an error from a WebSocket ``{"type": "error"}`` message."""
-    info = payload.get("error") or {}
-    details = info.get("details") or {}
-    code = str(info.get("code", "unknown"))
-    retry_ms = details.get("retry_after_ms")
-    retryable = bool(details.get("retryable", code in _RETRYABLE_CODES))
-    return KrispApiError(
-        str(info.get("message", "no message")),
-        code=code,
-        status=info.get("status_code"),
-        retryable=retryable,
-        retry_after_s=float(retry_ms) / 1000.0 if retry_ms is not None else None,
-        request_id=payload.get("request_id"),
-    )
-
-
-class KrispSessionTokens:
-    """Creates short-lived session tokens from the API key (Authentication page)."""
-
-    def __init__(self, api_key: str, cfg: KrispApiConfig, post: HttpPost = _requests_post) -> None:
-        if not api_key:
-            raise ValueError(f"{cfg.api_key_env} is empty")
-        self._api_key = api_key
-        self._cfg = cfg
-        self._post = post
-
-    def __repr__(self) -> str:
-        return "KrispSessionTokens(api_key=***)"
-
-    def create(self) -> str:
-        try:
-            resp = self._post(
-                self._cfg.token_url,
-                json={"usage_type": "viva", "expiration_ttl": self._cfg.token_ttl_min},
-                headers={
-                    "Authorization": f"api-key {self._api_key}",
-                    "Content-Type": "application/json",
-                },
-                timeout=self._cfg.http_timeout_s,
-            )
-        except OSError as exc:  # requests' errors subclass OSError
-            raise KrispApiError(
-                f"token request failed: {type(exc).__name__}", code="network", retryable=True
-            ) from None
-        try:
-            body: Any = resp.json()
-        except ValueError:
-            body = {}
-        if resp.status_code != 200 or not isinstance(body, dict) or body.get("code") != 0:
-            code = str(body.get("error_code", "unknown")) if isinstance(body, dict) else "unknown"
-            message = str(body.get("message", "token request rejected")) if body else "no body"
-            raise KrispApiError(
-                message,
-                code=code,
-                status=resp.status_code,
-                retryable=code in _RETRYABLE_CODES or resp.status_code >= 500,
-                request_id=body.get("req_id") if isinstance(body, dict) else None,
-            )
-        token = (body.get("data") or {}).get("session_key")
-        if not token:
-            raise KrispApiError("response has no data.session_key", code="bad_response")
-        return str(token)
 
 
 def align_to_input(output: FloatArray, reference: FloatArray, max_lag: int) -> FloatArray:
@@ -332,15 +213,7 @@ class KrispApiEnhancer:
             open_timeout=self._cfg.open_timeout_s,
         )
         try:
-            ws.send(
-                json.dumps(
-                    {
-                        "model": self._cfg.model,
-                        "sample_rate": self._cfg.sample_rate,
-                        "suppression_level": self._cfg.suppression_level,
-                    }
-                )
-            )
+            ws.send(voice_isolation_hello(self._cfg))
             try:
                 hello = ws.recv(timeout=self._cfg.open_timeout_s)
             except TimeoutError:
@@ -351,13 +224,7 @@ class KrispApiEnhancer:
                 if _is_connection_closed(exc):
                     raise _closed_error(exc) from None
                 raise
-            if isinstance(hello, bytes):
-                raise KrispApiError("expected a JSON hello, got binary", code="bad_response")
-            payload = json.loads(hello)
-            if payload.get("type") == "error":
-                raise error_from_payload(payload)
-            if payload.get("type") != "ready":
-                raise KrispApiError(f"unexpected hello type {payload.get('type')!r}")
+            expect_ready(hello)
             frames = self._frames(pcm)
             return self._exchange(ws, frames)
         finally:
@@ -405,9 +272,7 @@ class KrispApiEnhancer:
                 if isinstance(message, bytes):
                     received.extend(message)
                     continue
-                payload = json.loads(message)
-                if payload.get("type") == "error":
-                    raise error_from_payload(payload)
+                decode_control(message)
         finally:
             sender.join(timeout=self._cfg.recv_timeout_s)
         if sender_error:

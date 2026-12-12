@@ -1,44 +1,58 @@
-import type { Level, RunDocument } from "../domain/types";
-
-const BORDER: Record<Level, string> = {
-  warn: "border-l-[#F59E0B]",
-  info: "border-l-navy",
-  ok: "border-l-[#16A34A]",
-};
-
-const PILL: Record<Level, string> = {
-  warn: "bg-[#FEF3C7] text-[#92400E]",
-  info: "bg-[#EFF6FF] text-navy",
-  ok: "bg-[#DCFCE7] text-[#166534]",
-};
+import { SectionHead } from "../components/SectionHead";
+import type { RunDocument } from "../domain/types";
 
 export function FindingsView({ run }: { run: RunDocument }) {
+  const cautions = run.findings.filter((item) => item.level === "warn");
+  const observations = run.findings.filter((item) => item.level !== "warn");
+
   return (
-    <div className="flex flex-col gap-3">
-      <section className="flex flex-col gap-2">
-        {run.findings.map((item) => (
-          <article key={item.code} className={`rounded-xl border border-line border-l-[3px] bg-white px-3 py-2.5 ${BORDER[item.level]}`}>
-            <span className={`rounded-full px-2 py-0.5 text-[12px] font-semibold ${PILL[item.level]}`}>{item.title}</span>
-            <p className="mt-1.5 text-[13px] leading-snug text-[#334155]">{item.text}</p>
-          </article>
-        ))}
-      </section>
-      <section className="rounded-xl border border-line bg-white px-4 py-3">
-        <h3 className="text-[15px] font-bold text-ink">Why this option</h3>
-        <ul className="mt-2 list-disc space-y-1 pl-5 text-[13px] text-body">
-          {run.reasons.map((reason) => (
-            <li key={reason}>{reason}</li>
-          ))}
-        </ul>
-      </section>
-      <details className="rounded-xl border border-line bg-white px-4 py-3 text-[13px] text-body">
-        <summary className="cursor-pointer font-semibold text-ink">Caveats</summary>
-        <ul className="mt-2 list-disc space-y-1 pl-5">
-          {run.caveats.map((item) => (
-            <li key={item}>{item}</li>
-          ))}
-        </ul>
-      </details>
-    </div>
+    <section className="result-stack" aria-labelledby="findings-title">
+      <h3 id="findings-title" className="result-view-title">Evidence and limits</h3>
+      {run.reasons.length > 0 && (
+        <section className="result-callout" aria-labelledby="findings-evidence">
+          <SectionHead id="findings-evidence" title={run.hero ? "Why this ranked first" : "Benchmark findings"} level={4} />
+          <ul className="result-list">
+            {run.reasons.map((reason) => <li key={reason}>{reason}</li>)}
+          </ul>
+        </section>
+      )}
+      {cautions.length > 0 && (
+        <section className="result-panel" aria-labelledby="findings-cautions">
+          <SectionHead id="findings-cautions" title="Review before deployment" level={4} />
+          <ul className="result-findings-list">
+            {cautions.map((item) => (
+              <li key={item.code}>
+                <h5>{item.title}</h5>
+                <p className="result-muted text-sm">{item.text}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {observations.length > 0 && (
+        <section className="result-panel" aria-labelledby="run-findings">
+          <SectionHead id="run-findings" title="Observations" level={4} />
+          <div className="result-findings-list">
+            {observations.map((item) => (
+              <details key={item.code} className="result-secondary">
+                <summary>{item.title}</summary>
+                <p className="result-muted text-sm">{item.text}</p>
+              </details>
+            ))}
+          </div>
+        </section>
+      )}
+      {run.caveats.length > 0 && (
+        <section className="result-panel" aria-labelledby="findings-caveats">
+          <SectionHead id="findings-caveats" title="Run limits" level={4} />
+          <ul className="result-list">
+            {run.caveats.map((item) => <li key={item}>{item}</li>)}
+          </ul>
+        </section>
+      )}
+      {!run.reasons.length && !run.findings.length && !run.caveats.length && (
+        <p className="result-empty">This run has no saved findings.</p>
+      )}
+    </section>
   );
 }

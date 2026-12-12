@@ -1,0 +1,4 @@
+pipecat-ai[runner,webrtc,websocket,openai,silero]==1.18.0
+requests==2.34.2
+twilio==9.14.0
+websockets==17.4

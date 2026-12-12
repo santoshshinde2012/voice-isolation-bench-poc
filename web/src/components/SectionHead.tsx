@@ -1,8 +1,16 @@
-export function SectionHead({ title, subtitle }: { title: string; subtitle: string }) {
+import "./result-views.css";
+
+export function SectionHead({ title, subtitle, id, level = 3 }: {
+  title: string;
+  subtitle?: string;
+  id?: string;
+  level?: 3 | 4;
+}) {
+  const Heading = level === 3 ? "h3" : "h4";
   return (
-    <div className="mb-2 flex items-baseline justify-between gap-3">
-      <h3 className="type-section">{title}</h3>
-      <p className="text-right text-[12.5px] font-medium leading-snug text-muted">{subtitle}</p>
-    </div>
+    <header className="result-section-head">
+      <Heading id={id} className={level === 3 ? "result-view-title" : undefined}>{title}</Heading>
+      {subtitle && <p>{subtitle}</p>}
+    </header>
   );
 }

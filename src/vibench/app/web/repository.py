@@ -6,6 +6,8 @@ import json
 import re
 from pathlib import Path
 from typing import Protocol
+from unicodedata import category
+from urllib.parse import quote
 
 from vibench.app.web.errors import RunNotFoundError
 from vibench.app.web.models import RunDocument, RunSummary, summary_from_document
@@ -35,7 +37,7 @@ class ApiLinks:
         self._run_id = run_id
 
     def audio(self, stem: str, option: str) -> str:
-        return f"/api/runs/{self._run_id}/audio/{stem}/{option}"
+        return f"/api/runs/{self._run_id}/audio/{quote(stem, safe='')}/{option}"
 
     def download(self, name: str) -> str:
         return f"/api/runs/{self._run_id}/downloads/{name}"
@@ -45,6 +47,16 @@ def _token(value: str) -> str:
     if not _TOKEN.fullmatch(value):
         raise RunNotFoundError(value)
     return value
+
+
+def _audio_stem(value: str) -> None:
+    if (
+        value in {"", ".", ".."}
+        or "/" in value
+        or "\\" in value
+        or any(category(char) == "Cc" for char in value)
+    ):
+        raise RunNotFoundError(value)
 
 
 def _inside(path: Path, root: Path) -> Path:
@@ -79,7 +91,7 @@ class SavedRunStore:
 
     def audio_path(self, run_id: str, stem: str, option: str) -> Path:
         _token(run_id)
-        _token(stem)
+        _audio_stem(stem)
         _token(option)
         try:
             saved = self._service.load(run_id)
@@ -136,7 +148,7 @@ class StaticDemoStore:
 
     def audio_path(self, run_id: str, stem: str, option: str) -> Path:
         _token(run_id)
-        _token(stem)
+        _audio_stem(stem)
         _token(option)
         self._document(run_id)
         path = _inside(self._root / "audio" / stem / f"{option}.wav", self._root)

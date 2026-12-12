@@ -4,18 +4,24 @@ from __future__ import annotations
 
 import json
 import wave
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from pathlib import Path
+from threading import Event
 
+import pytest
 from starlette.testclient import TestClient
 
 from vibench.app.web.catalog import catalog_from_config
 from vibench.app.web.http import create_app
-from vibench.app.web.models import Catalog, PickCommand, RunDocument
+from vibench.app.web.models import Catalog, KrispSelection, PickCommand, RunDocument
 from vibench.app.web.paths import demo_dir
 from vibench.app.web.presenter import present_run
 from vibench.app.web.repository import ApiLinks, StaticDemoStore
 from vibench.config import load_config
 from vibench.datasets.user_folder import InputError
+from vibench.live_agent import SignalAgent, discover_agent_modes, signal_agent
 from vibench.picker.service import SavedRun
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -231,21 +237,33 @@ class _Picker:
         self.document = document
         self.presets: list[str] = []
         self.files: list[str] = []
+        self.selections: list[KrispSelection] = []
 
-    def run_preset(self, name: str) -> RunDocument:
+    def run_preset(self, name: str, krisp: KrispSelection = "auto") -> RunDocument:
         if name != "mixed":
             raise InputError(f"unknown demo preset {name!r}")
         self.presets.append(name)
+        self.selections.append(krisp)
         return self.document
 
     def run_uploads(self, files: list[Path], command: PickCommand) -> RunDocument:
         if command.scenario not in {"any", "phone", "call_center", "open_office"}:
             raise InputError("scenario must be one of the known names")
         self.files = [path.name for path in files]
+        self.selections.append(command.krisp)
         return self.document
 
 
-def _client(tmp_path: Path, picker: _Picker) -> TestClient:
+def _client(
+    tmp_path: Path,
+    picker: _Picker,
+    *,
+    raise_server_exceptions: bool = True,
+    krisp_status: str = "disabled",
+    live_agents: Callable[[], dict[str, str]] = discover_agent_modes,
+    live_signal: SignalAgent = signal_agent,
+    local: bool = False,
+) -> TestClient:
     tiny = Catalog.model_validate(
         {
             "presets": [{"name": "mixed", "label": "Mixed demo", "detail": "mixed"}],
@@ -255,10 +273,68 @@ def _client(tmp_path: Path, picker: _Picker) -> TestClient:
             "defaultNetwork": "us_hosted",
             "defaultMonthlyHours": 0,
             "voiceBudgetMs": 300,
+            "krisp": {"status": krisp_status, "model": "VIVA-tel"},
         }
     )
-    app = create_app(store=StaticDemoStore(demo_dir()), picker=picker, catalog=tiny, dist=tmp_path)
-    return TestClient(app)
+    app = create_app(
+        store=StaticDemoStore(demo_dir()),
+        picker=picker,
+        catalog=tiny,
+        dist=tmp_path,
+        live_agents=live_agents,
+        live_signal=live_signal,
+    )
+    if local:
+        return TestClient(
+            app,
+            base_url="http://127.0.0.1:7863",
+            client=("127.0.0.1", 30000),
+            raise_server_exceptions=raise_server_exceptions,
+        )
+    return TestClient(app, raise_server_exceptions=raise_server_exceptions)
+
+
+def test_live_agent_status_advertises_local_workers_without_starting_a_call(tmp_path: Path) -> None:
+    doc = present_run(_run(tmp_path), _links())
+    modes = {"raw": "http://127.0.0.1:7862/client/"}
+    client = _client(tmp_path, _Picker(doc), live_agents=lambda: modes)
+
+    response = client.get("http://127.0.0.1/api/live-agent")
+    assert response.json() == {"available": True, "modeUrls": modes}
+    assert response.headers["Cache-Control"] == "no-store"
+    assert not client.get("/api/live-agent").json()["available"]
+
+
+def test_live_agent_only_relays_local_session_signaling(tmp_path: Path) -> None:
+    doc = present_run(_run(tmp_path), _links())
+    calls = []
+    session = "c67d5538-56ec-4c9c-8cd6-ff439e6cbda5"
+
+    def relay(mode, operation, session_id, data):
+        calls.append((mode, operation, session_id, data))
+        return (204, b"") if operation == "end" else (200, b'{"ok":true}')
+
+    client = _client(tmp_path, _Picker(doc), live_signal=relay, local=True)
+    root = "/api/live-agent/isolated"
+    offer = f"{root}/sessions/{session}/api/offer"
+    assert (
+        client.post(f"{root}/start", headers={"Origin": "https://example.com"}).status_code == 403
+    )
+    assert client.post("/api/live-agent/invalid/start").status_code == 404
+    assert client.post(f"{root}/sessions/invalid/api/offer", json={}).status_code == 404
+    assert client.post(offer, content=b"not json").status_code == 415
+    assert not calls
+    assert client.post(f"{root}/start", json={"transport": "webrtc"}).json() == {"ok": True}
+    assert client.post(offer, json={"sdp": "test fixture"}).status_code == 200
+    assert client.patch(offer, json={"candidates": []}).status_code == 200
+    assert client.post(f"{root}/sessions/{session}/end").status_code == 204
+    assert [params[:3] for params in calls] == [
+        ("isolated", "start", ""),
+        ("isolated", "offer", session),
+        ("isolated", "ice", session),
+        ("isolated", "end", session),
+    ]
+    assert json.loads(calls[1][3]) == {"sdp": "test fixture"}
 
 
 def test_api_serves_health_catalog_and_demo_without_a_backend_engine(tmp_path: Path) -> None:
@@ -309,6 +385,128 @@ def test_upload_and_preset_validate_before_any_model_load(tmp_path: Path) -> Non
     good = client.post("/api/presets/mixed")
     assert good.status_code == 200
     assert picker.presets == ["mixed"]
+
+
+@pytest.mark.parametrize(
+    ("second_name", "error"),
+    [
+        ("another-folder/demo.wav", "uploaded file is named 'demo.wav'"),
+        ("Demo.mp3", "Give each recording a unique name"),
+    ],
+)
+def test_upload_rejects_duplicate_names_before_the_picker_runs(
+    tmp_path: Path, second_name: str, error: str
+) -> None:
+    picker = _Picker(present_run(_run(tmp_path), _links()))
+    client = _client(tmp_path, picker)
+    response = client.post(
+        "/api/runs",
+        files=[
+            ("files", ("demo.wav", b"first")),
+            ("files", (second_name, b"second")),
+        ],
+    )
+    assert response.status_code == 400
+    assert error in response.json()["error"]
+    assert picker.files == []
+
+
+def test_health_stays_available_while_a_benchmark_runs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    document = present_run(_run(tmp_path), _links())
+    picker = _Picker(document)
+    started, release = Event(), Event()
+
+    def blocking_preset(name: str, krisp: KrispSelection) -> RunDocument:
+        started.set()
+        assert release.wait(timeout=10)
+        return document
+
+    monkeypatch.setattr(picker, "run_preset", blocking_preset)
+    with _client(tmp_path, picker) as client, ThreadPoolExecutor(max_workers=2) as requests:
+        benchmark = requests.submit(client.post, "/api/presets/mixed")
+        try:
+            assert started.wait(timeout=3)
+            health = requests.submit(client.get, "/api/health").result(timeout=3)
+            assert health.json() == {"ok": True, "mode": "live"}
+            assert not benchmark.done()
+        finally:
+            release.set()
+        assert benchmark.result(timeout=3).status_code == 200
+
+
+def test_unexpected_failure_has_a_readable_json_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    picker = _Picker(present_run(_run(tmp_path), _links()))
+
+    def broken_preset(name: str, krisp: KrispSelection) -> RunDocument:
+        raise RuntimeError("internal failure detail")
+
+    monkeypatch.setattr(picker, "run_preset", broken_preset)
+    client = _client(tmp_path, picker, raise_server_exceptions=False)
+    response = client.post("/api/presets/mixed")
+    assert response.status_code == 500
+    assert "Check its logs, then try again." in response.json()["error"]
+    assert "internal failure detail" not in response.text
+
+
+def test_krisp_catalog_checks_configuration_without_exposing_the_key() -> None:
+    cfg = load_config(ROOT / "configs" / "default.yaml")
+    key_name = cfg.picker.krisp_api.api_key_env
+    env = {key_name: "test-key-never-exposed"}
+    catalog = catalog_from_config(cfg, env)
+    assert catalog.krisp.status == "ready"
+    assert catalog.krisp.model == cfg.picker.krisp_api.model
+    assert "test-key-never-exposed" not in catalog.model_dump_json()
+    assert catalog_from_config(cfg, {}).krisp.status == "key_required"
+    assert catalog_from_config(cfg, {**env, "VIBENCH_KRISP_OFFLINE": "1"}).krisp.status == "offline"
+    cfg.picker.options.remove("krisp")
+    assert catalog_from_config(cfg, env).krisp.status == "disabled"
+
+
+def test_krisp_modes_are_validated_and_passed_to_the_picker(tmp_path: Path) -> None:
+    picker = _Picker(present_run(_run(tmp_path), _links()))
+    client = _client(tmp_path, picker, krisp_status="offline")
+    files = {"files": ("call.wav", b"sample audio", "audio/wav")}
+    missing = client.post("/api/runs", data={"krisp": "live"}, files=files)
+    assert missing.status_code == 400
+    assert "Live Krisp is unavailable" in missing.json()["error"]
+    assert client.post("/api/presets/mixed?krisp=live").status_code == 400
+    assert client.post("/api/presets/mixed?krisp=unknown").status_code == 400
+    assert picker.selections == []
+    assert client.post("/api/runs", data={"krisp": "off"}, files=files).status_code == 200
+    assert client.post("/api/presets/mixed?krisp=off").status_code == 200
+    ready = _client(tmp_path, picker, krisp_status="ready")
+    assert ready.post("/api/runs", data={"krisp": "live"}, files=files).status_code == 200
+    assert picker.selections == ["off", "off", "live"]
+    assert ready.post("/api/presets/mixed?krisp=published").status_code == 400
+    assert ready.post("/api/runs", data={"krisp": "cached"}, files=files).status_code == 400
+    assert client.post("/api/presets/mixed?krisp=cached").status_code == 200
+    published = _client(tmp_path, picker, krisp_status="key_required")
+    assert published.post("/api/runs", data={"krisp": "published"}, files=files).status_code == 200
+    assert picker.selections == ["off", "off", "live", "auto", "auto"]
+
+
+@pytest.mark.parametrize(
+    ("label", "files_ok", "mode", "measured"),
+    [
+        ("Krisp API (VIVA-tel)", "2", "api", True),
+        ("Krisp API (VIVA-tel)", "0", "api", False),
+        ("Krisp API cache (VIVA-tel)", "1", "cache_only", True),
+        ("Krisp VI 2.5 (published output)", "0", "published", False),
+    ],
+)
+def test_krisp_result_describes_the_saved_run(
+    tmp_path: Path, label: str, files_ok: str, mode: str, measured: bool
+) -> None:
+    run = _run(tmp_path)
+    row = {"option": "krisp", "label": label, "placement": "split", "files_ok": files_ok}
+    run_with_krisp = replace(run, summary=[*run.summary, row])
+    document = present_run(run_with_krisp, _links())
+    assert document.krisp is not None
+    assert (document.krisp.mode, document.krisp.measured) == (mode, measured)
 
 
 def test_web_package_does_not_reference_the_krisp_client() -> None:

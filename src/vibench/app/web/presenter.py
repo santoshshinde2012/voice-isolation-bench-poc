@@ -27,6 +27,7 @@ from vibench.app.web.models import (
     Group,
     Hero,
     Kpi,
+    KrispRun,
     LatencyBar,
     LatencyDetail,
     Level,
@@ -637,6 +638,30 @@ def _strings(value: object) -> list[str]:
     return [str(item) for item in value]
 
 
+def _krisp_results(run: SavedRun) -> KrispRun | None:
+    options = run.meta.get("options")
+    rows = [row for row in run.summary if row.get("option") in _CLOUD_OPTIONS]
+    if not isinstance(options, dict) and not rows:
+        return None
+    label = (
+        str((options or {}).get("krisp") or (options or {}).get("krisp_api") or "")
+        if isinstance(options, dict)
+        else ""
+    )
+    if not label and rows:
+        label = _text(rows[0], "label")
+    measured = any((_float(row.get("files_ok")) or 0) > 0 for row in rows)
+    if label.startswith("Krisp API cache"):
+        return KrispRun(mode="cache_only", measured=measured)
+    if label.startswith("Krisp API"):
+        return KrispRun(mode="api", measured=measured)
+    if "published output" in label:
+        return KrispRun(mode="published", measured=measured)
+    if label or rows:
+        return None
+    return KrispRun(mode="not_included", measured=False)
+
+
 def present_run(run: SavedRun, links: AssetLinks) -> RunDocument:
     """Build the document the React app renders. ``links`` supplies audio and file URLs."""
     meta = run.meta
@@ -697,6 +722,7 @@ def present_run(run: SavedRun, links: AssetLinks) -> RunDocument:
         downloads=[
             DownloadLink(name=path.name, url=links.download(path.name)) for path in run.downloads()
         ],
+        krisp=_krisp_results(run),
         form=FormState(
             budget_ms=run.budget_ms,
             scenario=_text(meta, "scenario") or "any",

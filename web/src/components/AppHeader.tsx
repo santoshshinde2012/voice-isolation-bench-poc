@@ -1,56 +1,79 @@
-import type { RunDocument, RunSummary } from "../domain/types";
+import type { MouseEvent } from "react";
+import { workspaceHref, type WorkspaceRoute } from "../domain/workspaceRoute";
 import { BrandMark } from "./BrandMark";
+import { WorkspaceIcon } from "./WorkspaceIcon";
 
 export function AppHeader({
-  run,
-  runs,
-  onSelectRun,
+  route, canStart, showLocalTools, busy, expanded, onToggle, onNavigate,
 }: {
-  run: RunDocument | null;
-  runs: RunSummary[];
-  onSelectRun: (id: string) => void;
+  route: WorkspaceRoute;
+  canStart: boolean;
+  showLocalTools: boolean;
+  busy: boolean;
+  expanded: boolean;
+  onToggle: () => void;
+  onNavigate: (route: WorkspaceRoute) => void;
 }) {
-  const score = run?.hero?.score;
+  function follow(event: MouseEvent<HTMLAnchorElement>, next: WorkspaceRoute) {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    onNavigate(next);
+  }
+
   return (
-    <header className="flex h-14 shrink-0 items-center justify-between gap-4 border-b border-line border-t-[3px] border-t-navy bg-white px-4">
-      <div className="flex min-w-0 items-center gap-3">
-        <BrandMark />
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <h1 className="type-title truncate">Voice Isolation Picker</h1>
-            <span className="type-eyebrow shrink-0 rounded-full border border-[#BFDBFE] bg-[#EFF6FF] px-2 py-0.5 text-navy">
-              Enterprise Benchmark
-            </span>
-          </div>
-          <p className="truncate text-[13px] font-normal text-[#334155]">Which isolation step belongs in front of your voice agent.</p>
+    <>
+      <a className="skip-link" href="#main-content">Skip to workspace</a>
+      <aside className="workspace-header" aria-label="Workspace navigation">
+        <div className="workspace-brand">
+          <a className="workspace-wordmark" href={workspaceHref({ screen: "library" })}
+            aria-label="Voice Isolation Picker home" title="Voice Isolation Picker"
+            onClick={(event) => follow(event, { screen: "library" })}>
+            <BrandMark />
+            <h1 className="workspace-brand-name">Voice Isolation <span>Picker</span></h1>
+          </a>
+          <button className="rail-toggle" type="button" aria-label={expanded ? "Collapse sidebar" : "Expand sidebar"}
+            aria-expanded={expanded} aria-controls="workspace-navigation"
+            title={expanded ? "Collapse sidebar" : "Expand sidebar"}
+            onClick={onToggle}><WorkspaceIcon name="sidebar" size={18} /></button>
         </div>
-      </div>
-      <div className="flex shrink-0 items-center gap-2">
-        <label className="sr-only" htmlFor="run-select">
-          Saved run
-        </label>
-        <select
-          id="run-select"
-          value={run?.id ?? ""}
-          onChange={(event) => onSelectRun(event.target.value)}
-          className="mono h-8 max-w-[240px] rounded-full border border-line bg-surface px-3 text-[12px] font-medium text-ink"
-        >
-          {runs.map((item) => (
-            <option key={item.id} value={item.id}>
-              {item.id}
-            </option>
-          ))}
-        </select>
-        {run ? (
-          <div className="inline-flex h-8 items-center gap-2 rounded-full border border-line bg-surface px-3 text-[12px] text-[#334155]">
-            <i className="h-2 w-2 rounded-full bg-[#16A34A] shadow-[0_0_0_3px_#DCFCE7]" />
-            <span className="mono whitespace-nowrap text-[12px]">
-              {run.fileCount} files · {run.scenario}
-              {score != null ? ` · ${score.toFixed(3)}` : ""}
-            </span>
+        <nav className="workspace-actions" aria-label="Workspace" id="workspace-navigation">
+          {showLocalTools && (
+            <div className="rail-group">
+              <p className="rail-group-name">Voice</p>
+              <a className="rail-item rail-live" href={workspaceHref({ screen: "live-test" })}
+                aria-label="Live test" title="Live test"
+                aria-current={route.screen === "live-test" ? "page" : undefined}
+                onClick={(event) => follow(event, { screen: "live-test" })}>
+                <WorkspaceIcon name="audio" size={18} /><span className="rail-label">Live test</span>
+              </a>
+              <a className="rail-item rail-calls" href={workspaceHref({ screen: "calls" })}
+                aria-label="Calls" title="Calls"
+                aria-current={route.screen === "calls" ? "page" : undefined}
+                onClick={(event) => follow(event, { screen: "calls" })}>
+                <WorkspaceIcon name="phone" size={18} /><span className="rail-label">Calls</span>
+              </a>
+            </div>
+          )}
+          <div className="rail-group">
+            <p className="rail-group-name">Benchmarks</p>
+            <a className="rail-item" href={workspaceHref({ screen: "library" })}
+              aria-label="Browse benchmarks" title="Browse benchmarks"
+              aria-current={route.screen === "library" ? "page" : route.screen === "results" ? "location" : undefined}
+              onClick={(event) => follow(event, { screen: "library" })}>
+              <WorkspaceIcon name="library" size={18} /><span className="rail-label">Browse benchmarks</span>
+              <span className="rail-label-short">Browse</span>
+            </a>
+            {canStart && (
+              <button className="rail-item rail-compose" type="button" disabled={busy}
+                aria-current={route.screen === "setup" ? "page" : undefined}
+                aria-label="New benchmark" title="New benchmark" onClick={() => onNavigate({ screen: "setup" })}>
+                <WorkspaceIcon name="plus" size={18} /><span className="rail-label">New benchmark</span>
+                <span className="rail-label-short">New run</span>
+              </button>
+            )}
           </div>
-        ) : null}
-      </div>
-    </header>
+        </nav>
+      </aside>
+    </>
   );
 }

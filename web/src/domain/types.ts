@@ -14,6 +14,8 @@ export interface PresetInfo {
   detail: string;
 }
 
+export type KrispMode = "live" | "published" | "cached" | "off";
+
 export interface Catalog {
   presets: PresetInfo[];
   scenarios: NamedChoice[];
@@ -22,6 +24,11 @@ export interface Catalog {
   defaultNetwork: string;
   defaultMonthlyHours: number;
   voiceBudgetMs: number;
+  maxRecordings?: number | null;
+  krisp?: {
+    status: "ready" | "key_required" | "offline" | "disabled";
+    model: string | null;
+  };
 }
 
 export interface RunSummary {
@@ -270,6 +277,7 @@ export interface FormState {
   compliance: string[];
   network: string;
   transcripts: string;
+  krisp: KrispMode;
 }
 
 export interface RunDocument {
@@ -305,7 +313,8 @@ export interface RunDocument {
   telephony: TelephonyViewModel;
   vad: VadViewModel;
   downloads: DownloadLink[];
-  form: Omit<FormState, "transcripts">;
+  krisp?: { mode: "api" | "cache_only" | "published" | "not_included"; measured: boolean };
+  form: Omit<FormState, "transcripts" | "krisp">;
 }
 
 export interface RunRequest {

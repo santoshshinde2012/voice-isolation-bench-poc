@@ -1,4 +1,4 @@
-import type { Catalog, RunDocument, RunRequest, RunSummary } from "../domain/types";
+import type { KrispMode, Catalog, RunDocument, RunRequest, RunSummary } from "../domain/types";
 
 /** Read and run port. Views depend on RunDocument, not on this interface. */
 export interface BenchmarkReader {
@@ -9,7 +9,7 @@ export interface BenchmarkReader {
 
 export interface BenchmarkRunner {
   runUploads(request: RunRequest): Promise<RunDocument>;
-  runPreset(name: string): Promise<RunDocument>;
+  runPreset(name: string, krisp?: KrispMode): Promise<RunDocument>;
 }
 
 export interface BenchmarkDataSource extends BenchmarkReader, BenchmarkRunner {
