@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import textwrap
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -13,11 +12,12 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import pandas as pd
 from matplotlib import font_manager
-from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
 
 from vibench.config import DownloadConfig
 from vibench.download import download_file
+from vibench.figures import save_figure as _save
+from vibench.figures import wrap_label as wrap_label
 
 log = logging.getLogger(__name__)
 
@@ -61,21 +61,6 @@ def setup_style(font_dir: Path, dl: DownloadConfig) -> None:
             "font.size": 11,
         }
     )
-
-
-def _save(fig: Figure, path: Path) -> Path:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fig.tight_layout()
-    fig.savefig(path, dpi=180)
-    plt.close(fig)
-    return path
-
-
-def wrap_label(label: str, width: int = 12) -> str:
-    """Break long snake_case labels onto several lines so neighbors do not overlap."""
-    if len(label) <= width:
-        return label
-    return textwrap.fill(label.replace("_", " "), width=width, break_long_words=False)
 
 
 def grouped_bars(

@@ -261,8 +261,8 @@ configs/default.yaml ──> config.py (pydantic) ──> factory.py (compositio
   sections (`report/build.py`) are lists or registries. A new placement, export format or report
   section is one new entry, and the runner, picker, charts and app pick it up.
 - **Small modules.** The isolated-audio cache (`enhancers/cache.py`) is shared by the benchmark
-  and the picker and injected into both. Report sections, app views and the telephony verdict
-  live in their own modules.
+  and the picker and injected into both. Report sections, the web presenter and the telephony
+  verdict live in their own modules.
 - Pure logic (mixing, WER counts, bystander words, VAD segmentation, the barge-in simulator,
   aggregation) has no I/O and is unit tested with tiny synthetic fixtures.
 - Downloads retry with exponential backoff. Runs are resumable: finished rows are skipped and
