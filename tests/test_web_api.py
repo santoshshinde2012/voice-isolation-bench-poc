@@ -537,3 +537,21 @@ def test_web_package_does_not_reference_the_krisp_client() -> None:
     assert "enhancers.krisp_api" not in text
     assert "KRISP_API_KEY" not in text
     assert "streaming.krisp.ai" not in text
+
+
+def test_benchmark_starts_refuse_a_cross_site_browser_request(tmp_path: Path) -> None:
+    """A page on another site must not start a run, which could spend live Krisp time."""
+    picker = _Picker(present_run(_run(tmp_path), _links()))
+    client = _client(tmp_path, picker, krisp_status="ready")
+    files = {"files": ("call.wav", b"sample audio", "audio/wav")}
+    evil = {"origin": "https://example.invalid"}
+    upload = client.post("/api/runs", data={"krisp": "live"}, files=files, headers=evil)
+    assert upload.status_code == 403
+    assert "local workspace" in upload.json()["error"]
+    assert client.post("/api/presets/mixed?krisp=live", headers=evil).status_code == 403
+    assert picker.presets == []
+    assert picker.selections == []
+    same = {"origin": "http://testserver"}
+    assert client.post("/api/presets/mixed?krisp=off", headers=same).status_code == 200
+    assert client.post("/api/presets/mixed?krisp=off").status_code == 200
+    assert picker.selections == ["off", "off"]

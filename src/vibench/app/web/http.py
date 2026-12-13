@@ -81,6 +81,18 @@ def _is_local(request: Request) -> bool:
     )
 
 
+def _reject_cross_site(request: Request, message: str) -> None:
+    """Refuse a browser request that another site started.
+
+    A form post is a simple CORS request, so any open tab could otherwise start a
+    benchmark (and spend live Krisp time) on this local server. Requests without an
+    Origin header, such as curl or the CLI, are not browser cross-site requests.
+    """
+    origin = request.headers.get("origin")
+    if origin and origin != f"{request.url.scheme}://{request.url.netloc}":
+        raise HTTPException(403, message)
+
+
 def _session_id(value: str) -> str:
     try:
         if str(UUID(value)) == value:
@@ -122,9 +134,7 @@ def create_app(
         mode = str(request.path_params["mode"])
         if not _is_local(request) or mode not in AGENT_PORTS:
             raise HTTPException(404, "Live test is available in the local workspace.")
-        origin = request.headers.get("origin")
-        if origin and origin != f"{request.url.scheme}://{request.url.netloc}":
-            raise HTTPException(403, "Open Live test from the local workspace.")
+        _reject_cross_site(request, "Open Live test from the local workspace.")
         session = ""
         if operation != "start":
             session = _session_id(str(request.path_params["session_id"]))
@@ -204,9 +214,7 @@ def create_app(
     def check_demo_access(request: Request) -> DemoCallService:
         if demo_calls is None or not _is_local(request):
             raise HTTPException(404, "Demo calls are available in the local workspace.")
-        origin = request.headers.get("origin")
-        if origin and origin != f"{request.url.scheme}://{request.url.netloc}":
-            raise HTTPException(403, "Open Live test from the local workspace.")
+        _reject_cross_site(request, "Open Live test from the local workspace.")
         return demo_calls
 
     async def list_demo_routes(request: Request) -> JSONResponse:
@@ -320,6 +328,7 @@ def create_app(
         raise InputError("Choose auto, live, published, cached, or off for Krisp.")
 
     async def preset(request: Request) -> JSONResponse:
+        _reject_cross_site(request, "Start benchmarks from the local workspace.")
         mode = krisp_selection(request.query_params.get("krisp"))
         async with picker_lock:
             document = await run_in_threadpool(
@@ -328,6 +337,7 @@ def create_app(
         return _dump(document)
 
     async def create_run(request: Request) -> JSONResponse:
+        _reject_cross_site(request, "Start benchmarks from the local workspace.")
         with tempfile.TemporaryDirectory(
             prefix="vibench-upload-", ignore_cleanup_errors=True
         ) as staging:
