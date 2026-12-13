@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { readLiveAgentStatus, type LiveAgentMode, type LiveAgentStatus } from "../data/liveAgentStatus";
 import { BrowserVoiceCall, VoiceStage } from "./BrowserVoiceCall";
+import { DemoCallPanel } from "./DemoCallPanel";
 import "./live-agent-launcher.css";
 
 const MODE_DETAILS: Record<LiveAgentMode, { label: string; description: string }> = {
@@ -45,11 +46,16 @@ export function LiveAgentLauncher({ isStatic, onFinished }: {
     return () => controller.abort();
   }, [isStatic, attempt]);
 
-  return <LiveAgentControls isStatic={isStatic} status={status} mode={mode}
-    onModeChange={setMode} onFinished={onFinished} onRetry={() => {
-    setStatus(null);
-    setAttempt((previous) => previous + 1);
-  }} />;
+  return (
+    <div className="live-test-stack">
+      <LiveAgentControls isStatic={isStatic} status={status} mode={mode}
+        onModeChange={setMode} onFinished={onFinished} onRetry={() => {
+          setStatus(null);
+          setAttempt((previous) => previous + 1);
+        }} />
+      {!isStatic && <DemoCallPanel onFinished={onFinished} />}
+    </div>
+  );
 }
 
 export function LiveAgentControls({ isStatic, status, mode, onModeChange, onRetry, onFinished }: {
@@ -78,7 +84,7 @@ export function LiveAgentControls({ isStatic, status, mode, onModeChange, onRetr
     return (
       <section className="live-agent-launcher">
         <VoiceStage state="offline" title="Voice agent is offline"
-          description={status.message || "Start the local runner, then check again."}>
+          description={status.message || "Start the local runner for a microphone call, or play the $0 demo call below."}>
           <div className="voice-stage-action">
             <button className="bench-button bench-primary" type="button" onClick={onRetry}>Check again</button>
           </div>

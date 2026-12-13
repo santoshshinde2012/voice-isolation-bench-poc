@@ -32,6 +32,14 @@ from vibench.app.web.models import APIModel, Catalog, KrispSelection, PickComman
 from vibench.app.web.paths import demo_dir, dist_dir
 from vibench.app.web.picker_adapter import PickerPort, ServicePicker
 from vibench.app.web.repository import CompositeRunStore, RunStore, SavedRunStore, StaticDemoStore
+from vibench.calls.demo import (
+    DEMO_ROUTES,
+    ROUTE_LABELS,
+    SCRIPTS,
+    DemoCallError,
+    DemoCallService,
+    route_metrics,
+)
 from vibench.calls.models import CallDetail
 from vibench.calls.notes import render_notes
 from vibench.calls.repository import CallReader, SQLiteCallStore, call_database_path
@@ -91,6 +99,7 @@ def create_app(
     live_agents: Callable[[], dict[str, str]] = discover_agent_modes,
     calls: CallReader | None = None,
     live_signal: SignalAgent = signal_agent,
+    demo_calls: DemoCallService | None = None,
 ) -> Starlette:
     """Build the ASGI app. Pass fakes in tests; :func:`create_service_app` wires the real ones."""
 
@@ -191,6 +200,77 @@ def create_app(
                 "X-Content-Type-Options": "nosniff",
             },
         )
+
+    def check_demo_access(request: Request) -> DemoCallService:
+        if demo_calls is None or not _is_local(request):
+            raise HTTPException(404, "Demo calls are available in the local workspace.")
+        origin = request.headers.get("origin")
+        if origin and origin != f"{request.url.scheme}://{request.url.netloc}":
+            raise HTTPException(403, "Open Live test from the local workspace.")
+        return demo_calls
+
+    async def list_demo_routes(request: Request) -> JSONResponse:
+        check_demo_access(request)
+        routes = []
+        for mode in DEMO_ROUTES:
+            metrics = route_metrics(mode)
+            routes.append(
+                {
+                    "mode": mode,
+                    "label": ROUTE_LABELS[mode],
+                    "metrics": {
+                        "turns": metrics.turns,
+                        "falseBargeIns": metrics.false_barge_ins,
+                        "bystanderWords": metrics.bystander_words,
+                        "clippedWords": metrics.clipped_words,
+                        "turnStartDelayMs": metrics.turn_start_delay_ms,
+                    },
+                    "turns": [
+                        {
+                            "speaker": turn.speaker,
+                            "text": turn.text,
+                            "pauseMs": turn.pause_ms,
+                            "bystanderWords": turn.bystander_words,
+                            "clippedWords": turn.clipped_words,
+                            "falseBargeIn": turn.false_barge_in,
+                            "leaked": turn.leaked,
+                        }
+                        for turn in SCRIPTS[mode]
+                    ],
+                }
+            )
+        return JSONResponse({"routes": routes}, headers={"Cache-Control": "no-store"})
+
+    async def start_demo_call(request: Request) -> JSONResponse:
+        service = check_demo_access(request)
+        try:
+            payload = await request.json()
+        except ValueError:
+            raise HTTPException(400, "Send the demo route as JSON.") from None
+        mode = payload.get("mode") if isinstance(payload, dict) else None
+        if mode not in DEMO_ROUTES:
+            raise HTTPException(400, "Choose raw, isolated, or split for the demo call.")
+        call_id = await run_in_threadpool(service.start, mode)
+        return JSONResponse({"id": call_id, "mode": mode}, status_code=201)
+
+    async def append_demo_turn(request: Request) -> Response:
+        service = check_demo_access(request)
+        call_id = str(request.path_params["call_id"])
+        try:
+            index = int(str(request.path_params["index"]))
+            await run_in_threadpool(service.append_turn, call_id, index)
+        except (ValueError, DemoCallError):
+            raise HTTPException(409, "This demo call turn is out of order.") from None
+        return Response(status_code=204)
+
+    async def end_demo_call(request: Request) -> JSONResponse:
+        service = check_demo_access(request)
+        call_id = str(request.path_params["call_id"])
+        try:
+            await service.end(call_id)
+        except DemoCallError:
+            raise HTTPException(404, "Demo call not found.") from None
+        return JSONResponse({"id": call_id})
 
     async def get_catalog(_: Request) -> JSONResponse:
         return _dump(catalog)
@@ -323,6 +403,10 @@ def create_app(
             methods=["POST", "PATCH"],
         ),
         Route("/api/live-agent/{mode}/sessions/{session_id}/end", end_live_call, methods=["POST"]),
+        Route("/api/demo-calls", list_demo_routes),
+        Route("/api/demo-calls", start_demo_call, methods=["POST"]),
+        Route("/api/demo-calls/{call_id}/turns/{index}", append_demo_turn, methods=["POST"]),
+        Route("/api/demo-calls/{call_id}/end", end_demo_call, methods=["POST"]),
         Route("/api/calls", list_calls),
         Route("/api/calls/{call_id}/notes.md", download_call_notes),
         Route("/api/calls/{call_id}", get_call),
@@ -365,10 +449,12 @@ def create_service_app(
         SavedRunStore(service),
         StaticDemoStore(demo if demo is not None else demo_dir()),
     )
+    call_store = SQLiteCallStore(call_database_path())
     return create_app(
         store=store,
         picker=ServicePicker(service),
         catalog=catalog_from_config(service.cfg, os.environ),
         dist=dist_dir() if dist is None else dist,
-        calls=SQLiteCallStore(call_database_path()),
+        calls=call_store,
+        demo_calls=DemoCallService(call_store),
     )

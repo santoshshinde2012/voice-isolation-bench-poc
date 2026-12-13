@@ -16,7 +16,7 @@ Then register it with `@ENHANCERS.register("<name>")`, add the module to `PLUGIN
 `src/vibench/factory.py`, and add an option for it in `build_options`
 (`src/vibench/picker/factory.py`), enabled only when its key is set.
 
-The notes below were checked on public pages in December 2026. They are starting points, not
+The notes below were checked on the vendors' public pages. They are starting points, not
 code: nothing in this repo calls these services. Check current terms and prices before use,
 and check each vendor's terms before sending third-party recordings (for example the
 CC BY-NC Krisp set) to it.
@@ -32,7 +32,7 @@ CC BY-NC Krisp set) to it.
 
 ## ai-coustics
 
-- The hosted enhancement API was retired on March 31, 2026; the current product is an SDK
+- The hosted enhancement API has been retired; the current product is an SDK
   that runs on your CPU with a license key.
 - Docs: https://docs.ai-coustics.com/ and https://docs.ai-coustics.com/models/get-started/pricing
 - Fit: a local enhancer plugin wrapping their SDK, similar to the DeepFilterNet plugin, with

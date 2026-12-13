@@ -1,123 +1,137 @@
 # voice-isolation-bench-poc
 
-**Measure voice isolation offline on real call recordings, then hear Raw, Isolated and Split-Path routes live over WebRTC or an inbound phone line, with zero-audio transcripts and structured post-call notes.**
+**Measure voice isolation offline on real call recordings, then rehearse the same trade-offs on a live voice agent: Raw, Krisp isolation and the split path, with text-only transcripts and structured post-call notes.**
 
 [![Python 3.11](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)](pyproject.toml)
 [![TypeScript and React](https://img.shields.io/badge/TypeScript-React-3178C6?logo=typescript&logoColor=white)](web/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-2EA44F)](LICENSE)
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20me%20a%20coffee-santoshshin-FFDD00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/santoshshin)
 
-![A real walkthrough of the workspace: a saved benchmark opens with its recommendation and metrics, the listening comparison and routing details follow, then a live test call and the finished call with its summary, notes, action items and transcript.](docs/assets/live-test-bench-demo.gif)
+![A live recording of the workspace: the saved benchmark opens with its recommendation and key metrics, the listening comparison marks bystander words, then a $0 demo call plays on the Raw route with leaked TV words and false barge-ins counted turn by turn.](docs/assets/live-test-bench-demo.gif)
 
-*A real recording of the workspace: a saved benchmark, the listening comparison, a live call and the notes it produced.*
+*Recorded from the running app. Full walkthrough (about two minutes, no sound): [docs/assets/e2e-walkthrough.mp4](docs/assets/e2e-walkthrough.mp4)*
 
-[Why](#why-this-exists) · [What is included](#whats-included) · [Quick start](#quick-start) · [Verify](#verify-your-checkout) · [Docs](#documentation) · [Reference](#reference)
+[Problem](#the-problem) · [Two paths](#two-paths-one-workspace) · [Walkthrough](#end-to-end-walkthrough) · [Quick start](#quick-start-0-no-keys) · [Live providers](#live-provider-mode) · [Verify](#verify-your-checkout) · [Layout](#repository-layout) · [Reference](#reference)
 
-## Why this exists
+## The problem
 
-Voice isolation services promise cleaner audio for a voice agent. They cost money, and they can also hurt: in our tests some options made transcripts worse.
+A voice isolation service promises cleaner audio for a voice agent. It costs money, and it can also make things worse.
 
-- **Background voices and phone lines break the basics.** Another speaker or a narrowband call can trigger false barge-ins, clip the start of a turn and add words to the transcript.
-- **Where the filter sits matters.** The split path sends cleaned audio to voice activity and turn detection, and the original audio to speech to text. The isolator can stop false interruptions without costing words.
-- **Numbers are not enough.** The live test bench lets you hear latency and turn taking on the Raw, Isolated and Split-Path routes before you ship.
+- **Background voices break the basics.** A TV or a second speaker adds words to the transcript and triggers false barge-ins that cut the agent off.
+- **Isolation has its own cost.** A filter can clip the first word of a short answer ("yes", "no") or add artifacts that cost words.
+- **Where the filter sits matters as much as which filter you buy.** The split path sends cleaned audio to voice detection and the original audio to speech to text, so the agent stops being interrupted without losing words.
 
-This project checks all of it on your own recordings and your own calls before you pay for anything.
+This project measures all of it on your own recordings first, then lets you hear and see it on a live call, before you pay for anything.
 
-## What's included
+## Two paths, one workspace
 
-### 1. Offline benchmark and split-path evaluator
+### 1. Offline benchmark and picker
 
-Scores the same audio through Raw, RNNoise, DeepFilterNet3, noisereduce and Krisp (published output, live Cloud API or local VIVA) with one speech to text engine, so only the isolation step changes. It reports WER, false barge-ins, bystander words, turn-start delay, latency, cost, compliance and failover readiness, and the picker recommends an option and a placement for your own recordings.
+Scores the same audio through Raw, RNNoise, DeepFilterNet3, noisereduce and Krisp (published output, live Cloud API or local VIVA) with one speech to text engine, so only the isolation step changes. It reports word error rate, false barge-ins, bystander words, turn-start delay, DNSMOS, STOI, SI-SDR, latency, cost, compliance and failover readiness. The picker then recommends an option and a placement for your own recordings.
 
 ![Four layers of the offline benchmark: real-world call inputs, isolation and split-path routing, measurement and readiness, and the decision workspace with saved run artifacts.](docs/assets/offline-benchmark-architecture.png)
 
-### 2. Live voice agent test bench (WebRTC and inbound phone)
+### 2. Live voice agent test bench
 
-Talk to a voice agent from the browser, or call a Twilio number. Three routes share one Pipecat pipeline, and a route only changes what each step hears.
+Talk to a voice agent from the browser over WebRTC, or call a Twilio number. Three routes share one Pipecat pipeline; a route only changes what each step hears.
 
-| Route | What the agent hears |
-|---|---|
-| **Raw** | The original audio everywhere |
-| **Isolated** | Krisp Cloud or local VIVA cleans the audio first, for every step |
-| **Split path** | Cleaned audio for voice activity and turn detection, original audio for speech to text |
+| Route | Voice detection hears | Speech to text hears |
+|---|---|---|
+| **Raw audio** | Original audio | Original audio |
+| **Krisp isolation** | Krisp Cloud or local VIVA output | Krisp output |
+| **Krisp split path** | Krisp output | Original audio |
 
-The phone line takes Twilio's 8 kHz μ-law audio, validates Twilio request signatures and asks the caller to press 1 to consent. Details: [Live voice agent](docs/live-agent.md) and [Phone agent](docs/phone-agent.md).
+With no keys and no worker running, **Live test** still offers a **$0 demo call**: a scripted intake call with a TV in the room, replayed on the route you pick through the same call store and post-call notes path as a real call. Only finalized text turns are stored, in a local SQLite database; no call audio is written to disk.
 
 ![Four layers of the live test bench: caller entry with a browser mic and an inbound phone, the live route switch, the shared real-time voice pipeline, and zero-audio call records and notes.](docs/assets/live-test-bench-architecture.png)
 
-### 3. Zero-audio Calls workspace and structured notes
+## End-to-end walkthrough
 
-Only finalized text turns are stored, in a local SQLite database. No call audio is written to disk. After a call, the **Calls** screen shows the summary, notes and action items with the full transcript below, and one button downloads them as Markdown. The transcript stays readable even if note generation fails.
+Everything below runs at $0 after [Quick start](#quick-start-0-no-keys). The [walkthrough video](docs/assets/e2e-walkthrough.mp4) follows the same steps.
 
-### 4. React workspace
+| Step | Screen | What you see |
+|---|---|---|
+| 1 | **Browse benchmarks** | The saved demo run: 18 phone recordings scored on every option and placement. |
+| 2 | **Result** | The recommendation (Krisp Voice Isolation on the split path) and key metrics against raw audio: word error rate, false barge-ins, bystander words and added latency. |
+| 3 | **Listen** | Original against isolated audio for each recording, with a transcript diff that marks dropped, wrong, bystander and hallucinated words. |
+| 4 | **Details** | Trade-off charts, then **Evidence and limits**, **All configurations**, **Phone audio and voice detection**, **Audio routing**, **Cost estimate** and **Deployment readiness**. |
+| 5 | **Downloads** | The report, summary and cost CSVs and the pipeline file. A run on your recordings adds Pipecat and LiveKit files and listening WAVs. |
+| 6 | **New benchmark** | Attach your own recordings (WAV, FLAC, OGG or MP3) and run the picker on your machine, or use the sample presets after `make data`. |
+| 7 | **Live test** | Pick a route. The table compares the same call on all three routes: false barge-ins, bystander words, clipped words and turn-start delay. |
+| 8 | **Play demo call** | Turns arrive one by one. Words that leaked in from the TV are highlighted, false barge-ins and clipped words are tagged, and the counters update live. With a worker running, **Start call** uses your microphone instead. |
+| 9 | **Calls** | The finished call opens with its summary, notes, action items and transcript. **Download notes** saves Markdown. On the Raw route the TV words leak into the notes too. |
 
-One static web app, served by a thin Starlette API or replayed from a saved demo with no server at all:
+The demo call is a fixed script that illustrates what the benchmark measures; its events are not measurements. Details: [docs/live-agent.md](docs/live-agent.md#try-it-first-with-the-0-demo-call).
 
-- **Browse benchmarks** opens saved runs: **Result**, **Listen** (original against isolated audio with a transcript diff), **Downloads** and **Details**.
-- **New benchmark** attaches your recordings, or starts from **Try a sample**.
-- **Live test** starts a call on the route you pick.
-- **Calls** lists finished calls with their notes.
-
-## Quick start
+## Quick start ($0, no keys)
 
 ### Prerequisites
 
 | Tool | Version | Used for |
 |---|---|---|
 | Python | 3.11 | benchmark, picker and API |
-| [uv](https://github.com/astral-sh/uv) | current | creates the virtual environment |
-| Node.js | 20 or newer (built and tested on 20.10) | the web workspace |
-| Disk | about 2 GB | models and benchmark data |
+| [uv](https://github.com/astral-sh/uv) | current | virtual environments (it can download Python 3.11 for you) |
+| Node.js | 20 or newer | the web workspace |
+| GNU Make | any | the commands below |
+| Disk | about 2 GB for the app; more after `make data` | dependencies, models and audio sets |
 
-macOS or Linux. Everything in the first two steps below runs on a laptop CPU and costs nothing.
+macOS or Linux. On Linux, `make setup` installs the CPU-only PyTorch wheels.
 
-### Try it with no keys and no spend
+### Run the workspace
 
 ```bash
 make setup      # create .venv, install pinned dependencies, copy .env.example to .env
-make app        # build the web app if needed, then serve http://127.0.0.1:7861
+make app        # build the web app, then serve http://127.0.0.1:7861
 ```
 
-Open **Browse benchmarks** and pick the saved demo run. To use the saved demo with no Python process at all:
+Open http://127.0.0.1:7861, open the saved benchmark, then open **Live test** and select **Play demo call**. Use `make app PORT=7870` for another port.
+
+### Saved demo with no Python process
 
 ```bash
-cd web && npm install && npm run build:static && npm run preview
+cd web && npm install && npm run build:static && npm run preview   # http://127.0.0.1:4173
 ```
+
+The static build replays the saved benchmark from `web/public/demo`. Live test and Calls need the local API, so they are hidden there.
 
 ### Run the full benchmark
 
 ```bash
-make check      # ruff, mypy, pytest
 make data       # download and build both audio sets (resumable)
 make bench      # run the benchmark (resumable; rerun to continue)
+make enterprise # network probe, 8 kHz narrowband check, failover drill
 make report     # summaries, charts and outputs/report.md
 make pick INPUT=my_calls BUDGET=100 SCENARIO=phone   # picker on your own recordings
 make help       # every target
 ```
 
-All settings live in `configs/default.yaml` (sizes, SNR levels, model size, VAD thresholds, seeds). Use `--config` or `make run CONFIG=path.yaml` for another file.
+All settings live in `configs/default.yaml`. Outputs go to `outputs/results/` (per file, git-ignored), `outputs/summary/`, `outputs/charts/` and `outputs/report.md`.
 
-Outputs:
+## Live provider mode
 
-- `outputs/results/*.csv`: one row per file and option
-- `outputs/summary/*.csv`: aggregated numbers
-- `outputs/charts/*.png`: charts (white background, Roboto)
-- `outputs/report.md`: the generated report
-- `outputs/audio/`: short listening samples from our own mixes only (git-ignored)
+Put keys in `.env` (copied from [.env.example](.env.example)). `vibench` loads it at startup; a variable already set in your shell wins. `.env` is git-ignored and the loader logs names only, never values.
 
-**Krisp API key (optional).** Put your key in `.env` (copy `.env.example`): `KRISP_API_KEY=...`. `vibench` loads the `.env` in the project folder at startup. A variable that is already set in your shell wins over `.env`. `.env` is git-ignored; never commit it. Without a key the live Krisp arm is skipped and the rest of the benchmark runs as usual. A full live pass over this benchmark streams about 1.5 hours of audio, which is about $0.27 at Krisp's $0.18 per hour list price (a free credit covers it; check your plan).
+| Variable | Unlocks | Spend |
+|---|---|---|
+| none | Saved benchmark, picker on your recordings, cached or published Krisp output, $0 demo call | none |
+| `KRISP_API_KEY` | Live Krisp arm in the benchmark and picker; **Krisp isolation** and **Krisp split path** routes on live calls | Krisp API time (a full benchmark pass streams about 1.5 hours of audio, about $0.27 at the $0.18 per hour list price) |
+| `KRISP_VIVA_API_KEY`, `KRISP_VIVA_FILTER_MODEL_PATH`, optional `KRISP_VIVA_TURN_MODEL_PATH` | Local Krisp VIVA SDK instead of Krisp Cloud on live calls (`VIBENCH_KRISP_BACKEND=auto`, `cloud` or `viva`) | Krisp SDK licence |
+| `OPENAI_API_KEY` (model overrides in `.env.example`) | Live calls: speech to text, replies, speech and structured post-call notes | OpenAI usage per call |
+| `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `PHONE_PUBLIC_URL` | Inbound phone calls with signed webhooks and press-1 consent | Twilio, OpenAI and Krisp usage |
+| `VIBENCH_CALLS_DB` | Another path for the call history database (set the same value for every process) | none |
+| `VIBENCH_KRISP_OFFLINE=1` | Krisp option replays cached output only, so a demo or test never calls the paid API | none |
 
-### Try the live test bench
+Start a browser call:
 
 ```bash
 make live-agent-setup        # Pipecat runtime in an isolated environment (.cache/live-agent)
 make app                     # terminal 1: the workspace
-make live-agent MODE=split   # terminal 2: MODE is raw, isolated or split
+make live-agent MODE=split   # terminal 2: MODE is raw, isolated or split (one terminal per mode)
 ```
 
-Open **Live test**, allow microphone access, talk, end the call and review the notes in **Calls**. Isolated and split modes use Krisp Cloud when `KRISP_API_KEY` is set, or local VIVA when its key and model files are set. Full steps: [docs/live-agent.md](docs/live-agent.md).
+Open **Live test**, choose the route, select **Start call**, allow the microphone, talk, end the call and review the notes in **Calls**. Without `KRISP_API_KEY` (or VIVA), use `MODE=raw`. Full steps and the paid end-to-end check: [docs/live-agent.md](docs/live-agent.md).
 
-### Answer inbound phone calls
+Answer inbound phone calls:
 
 ```bash
 make phone                   # inbound Twilio runner on port 7866
@@ -125,56 +139,43 @@ make phone                   # inbound Twilio runner on port 7866
 
 The runner needs a public HTTPS origin that forwards to it. Setup, consent flow and offline checks: [docs/phone-agent.md](docs/phone-agent.md).
 
-### What each feature needs
-
-| Feature | Credentials | Spend |
-|---|---|---|
-| Offline benchmark, saved demo, picker on cached or published output | none | none |
-| Live Krisp arm in the benchmark | `KRISP_API_KEY` | Krisp API time |
-| Live test in the browser | `OPENAI_API_KEY` and `KRISP_API_KEY` (or the local VIVA key and models) | OpenAI and Krisp usage |
-| Inbound phone calls | the above, plus `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` and `PHONE_PUBLIC_URL` | Twilio, OpenAI and Krisp usage |
-
-`VIBENCH_KRISP_OFFLINE=1` makes the Krisp option replay cached output only, so a demo or test never calls the paid API. All variables are listed in `.env.example`.
-
-## Project layout
-
-```text
-configs/                benchmark and picker settings (default.yaml)
-src/vibench/            benchmark, picker, enhancers, report builders
-src/vibench/app/web/    JSON API and static host (Starlette)
-src/vibench/calls/      call records, structured notes and Markdown export
-src/vibench/live_agent.py       launcher contract for the live agent routes
-src/vibench/krisp_protocol.py   Krisp handshake, errors and retries
-examples/live_agent/    Pipecat worker for browser and phone calls
-web/                    React workspace (Vite, Tailwind); saved demo in web/public/demo
-docs/                   live-agent.md, phone-agent.md, commercial-apis.md, assets/
-tests/                  pytest suite (synthetic fixtures, no network)
-```
-
-A module-level map of the benchmark and picker is in [Architecture](#architecture) and the code listing under Krisp in the reference below.
-
 ## Verify your checkout
 
 ```bash
-make check                                   # ruff check, ruff format --check, mypy, pytest
+make check                                    # ruff check, ruff format --check, mypy (strict), pytest
 cd web && npm test && npm run build:static && npm run build
 ```
 
-The same checks one by one:
+The optional live runtime has its own offline tests (no provider calls):
 
 ```bash
-.venv/bin/python -m pytest
-.venv/bin/ruff check src tests examples
-.venv/bin/ruff format --check src tests examples
-.venv/bin/mypy src
-cd web && npm test && npm run typecheck
+make live-agent-setup
+for t in test_browser test_phone test_krisp_cloud; do
+  PYTHONPATH=src .cache/live-agent/bin/python -m unittest examples.live_agent.$t
+done
 ```
 
-Tests use synthetic fixtures and never call a paid API. Two slower tests that load models run only with `VIBENCH_E2E=1` (`make test-e2e`). Run `npm run build` last, because the app serves `web/dist`.
+Tests use synthetic fixtures and never call a paid API. Two slower tests that load models run only with `VIBENCH_E2E=1` (`make test-e2e`). Run `npm run build` last, because `make app` serves `web/dist`.
+
+## Repository layout
+
+```text
+configs/                       benchmark and picker settings (default.yaml)
+src/vibench/                   benchmark, picker, enhancers, metrics, report builders
+src/vibench/app/web/           JSON API and static host (Starlette)
+src/vibench/calls/             call records, structured notes, Markdown export, $0 demo call
+src/vibench/live_agent.py      launcher contract for the live agent routes
+src/vibench/krisp_protocol.py  Krisp handshake, errors and retries
+examples/live_agent/           Pipecat worker for browser and phone calls, with offline tests
+web/                           React workspace (Vite, Tailwind); saved demo in web/public/demo
+docs/                          live-agent.md, phone-agent.md, commercial-apis.md, assets/
+outputs/                       committed summaries, charts and report from the reference run
+tests/                         pytest suite (synthetic fixtures, no network)
+```
 
 ## Documentation
 
-- [Live voice agent](docs/live-agent.md): browser calls, Krisp Cloud and local VIVA, verification flow
+- [Live voice agent](docs/live-agent.md): $0 demo call, browser calls, Krisp Cloud and local VIVA, verification
 - [Inbound phone agent](docs/phone-agent.md): Twilio setup, consent, call notes, offline checks
 - [Commercial isolation APIs](docs/commercial-apis.md): adding other cloud enhancers
 - [Data licenses](DATA_LICENSES.md): third-party data and models

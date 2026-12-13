@@ -13,6 +13,32 @@ Browser microphone → WebRTC → Pipecat
                                                         → WebRTC → browser speaker
 ```
 
+## Try it first with the $0 demo call
+
+**Live test** always offers a **Demo call**, even when no voice worker is running and no
+key is set. It needs no microphone and makes no provider calls.
+
+1. Run `make app` and open **Live test**.
+2. Pick a route: **Raw audio**, **Krisp isolation** or **Krisp split path**. The table
+   under the routes compares the same call on all three.
+3. Select **Play demo call**. A scripted intake call with a TV in the room plays turn by
+   turn. Words that leaked in from the TV are highlighted, and each turn shows its false
+   barge-ins and clipped words. The counters above the transcript update as turns arrive.
+4. When the call ends, the app opens it in **Calls** with its summary, notes, action
+   items, transcript and **Download notes**.
+
+The turns go through the same local call store and post-call path as a real call
+(`src/vibench/calls/demo.py`). Only two things differ: the turn text is a fixed script,
+and the notes come from a small rule-based extractor instead of OpenAI. The per-route
+events illustrate what the offline benchmark measures; they are not measurements. The
+turn-start delays reuse the placement test results.
+
+| Route | What the script shows |
+| --- | --- |
+| Raw audio | TV speech reaches the transcript and the notes, and interrupts the assistant twice |
+| Krisp isolation | No TV words and no false barge-ins, but two short answers lose their first word |
+| Krisp split path | No false barge-ins and no clipped words; a little overlapping TV speech still reaches the transcript |
+
 ## Test the whole workflow from a browser
 
 1. Run `make live-agent-setup` from the repository root. Pipecat runs in

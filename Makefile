@@ -8,6 +8,8 @@ LIVE_PY ?= .cache/live-agent/bin/python
 INPUT   ?= data/picker_demo/mixed
 BUDGET  ?= 100
 SCENARIO ?= any
+# Linux: install the CPU-only PyTorch wheels (the default PyPI wheels pull about 4 GB of CUDA).
+TORCH_INDEX ?= $(if $(filter Linux,$(shell uname -s)),--index-strategy unsafe-best-match --extra-index-url https://download.pytorch.org/whl/cpu)
 # keep a Mac awake during long runs when caffeinate exists
 CAFFEINATE := $(shell command -v caffeinate >/dev/null 2>&1 && echo caffeinate -i)
 
@@ -19,7 +21,7 @@ help:           ## list targets
 
 setup:          ## create the venv and install pinned dependencies
 	$(UV) venv --python 3.11 .venv
-	$(UV) pip install --python $(PY) -r requirements.lock
+	$(UV) pip install --python $(PY) $(TORCH_INDEX) -r requirements.lock
 	$(UV) pip install --python $(PY) --no-deps -e .
 	@test -f .env || cp .env.example .env
 
