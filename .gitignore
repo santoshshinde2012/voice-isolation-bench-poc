@@ -23,4 +23,6 @@ outputs/picker/runs/
 outputs/calls/
 web/node_modules/
 web/dist/
+# Vite and Vitest cache
+web/.vite/
 .env
