@@ -1,4 +1,7 @@
-"""``vibench pick`` and ``vibench app`` command handlers."""
+"""``vibench pick`` command handler.
+
+The web app entrypoint lives in ``vibench.cli`` so this package never imports ``vibench.app``.
+"""
 
 from __future__ import annotations
 
@@ -117,11 +120,4 @@ def cmd_pick(
     if export_config is not None:
         path = service.export_config(run, export_config)
         out.write(f"Pipeline config: {path}\n")
-    return 0
-
-
-def cmd_app(service: PickerService, host: str, port: int) -> int:
-    from vibench.app.web.server import serve
-
-    serve(service, host, port)
     return 0

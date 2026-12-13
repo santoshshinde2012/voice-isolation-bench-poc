@@ -198,6 +198,7 @@ def _run(folder: Path) -> SavedRun:
 
 
 def test_presenter_builds_kpis_architecture_and_chart_groups(tmp_path: Path) -> None:
+    (tmp_path / "pipecat_pipeline.py").write_text("SECRET_SOURCE = 1\n")
     document = present_run(_run(tmp_path), _links())
     payload = json.loads(document.model_dump_json(by_alias=True))
     assert payload["kpis"][0]["tone"] == "good"
@@ -205,6 +206,8 @@ def test_presenter_builds_kpis_architecture_and_chart_groups(tmp_path: Path) -> 
     assert payload["kpis"][3]["delta"] == "Within 100 ms budget"
     assert payload["architecture"]["steps"][0]["title"] == "Caller"
     assert len(payload["architecture"]["steps"]) == 5
+    assert "pipecat_pipeline.py" in payload["architecture"]["downloads"]
+    assert "SECRET_SOURCE" not in document.model_dump_json()
     groups = {point["id"]: point["group"] for point in payload["points"]}
     assert groups["deepfilternet/split"] == "recommended"
     assert groups["raw/none"] == "raw"
@@ -215,7 +218,25 @@ def test_presenter_builds_kpis_architecture_and_chart_groups(tmp_path: Path) -> 
     assert payload["costs"]["cards"][1]["value"] == "0.33"
     assert payload["costs"]["cards"][1]["unit"] == "vCPU at peak"
     assert payload["listen"][0]["players"][0]["role"] == "raw"
+    assert payload["form"] == {
+        "budgetMs": 100.0,
+        "scenario": "phone",
+        "telephony": True,
+        "monthlyHours": 500.0,
+        "compliance": ["hipaa"],
+        "network": "us_hosted",
+    }
     assert "NaN" not in document.model_dump_json()
+    bare = _run(tmp_path)
+    bare.meta["budget_ms"] = None
+    bare.meta["monthly_hours"] = None
+    bare.meta["telephony_check"] = None
+    bare.meta["scenario"] = None
+    form = present_run(bare, _links()).form
+    assert form.budget_ms == 0.0
+    assert form.scenario == "any"
+    assert form.telephony is False
+    assert form.monthly_hours == 0.0
 
 
 def test_shipped_demo_matches_the_contract_and_catalog() -> None:

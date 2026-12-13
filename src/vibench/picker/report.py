@@ -15,9 +15,9 @@ from vibench.picker import enterprise_report as er
 from vibench.picker.charts import tradeoff_chart
 from vibench.picker.diff import LEGEND, to_markdown
 from vibench.picker.engine import PickRun
+from vibench.picker.enterprise_charts import latency_budget_chart
 from vibench.picker.exporters import EXPORTERS, render_all
 from vibench.picker.models import PLACEMENT_LABELS, CostRow, RankedConfig, Ranking
-from vibench.report.enterprise_charts import latency_budget_chart
 
 SUMMARY_COLUMNS = (
     "rank",

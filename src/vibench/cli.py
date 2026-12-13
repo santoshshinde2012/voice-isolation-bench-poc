@@ -190,9 +190,10 @@ def main(argv: list[str] | None = None) -> int:
                     compliance=args.compliance,
                     network=args.network,
                 )
-            return picker_cli.cmd_app(
-                service, args.host or cfg.picker.app_host, args.port or cfg.picker.app_port
-            )
+            from vibench.app.web.server import serve
+
+            serve(service, args.host or cfg.picker.app_host, args.port or cfg.picker.app_port)
+            return 0
     except InputError as exc:
         print(f"vibench {args.command}: error: {exc}", file=sys.stderr)
         return 2

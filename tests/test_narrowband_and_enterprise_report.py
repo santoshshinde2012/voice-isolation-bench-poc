@@ -1,4 +1,4 @@
-"""8 kHz narrowband check, enterprise report sections and the code-free app views."""
+"""8 kHz narrowband check and the enterprise report sections."""
 
 from __future__ import annotations
 
@@ -10,7 +10,6 @@ import pandas as pd
 import pytest
 
 from picker_v2_fakes import SEGMENTS, EnergyTranscriber, EnergyVAD, Halver, conversation
-from vibench.app import views as ui
 from vibench.audio import AudioClip, Segment, save_audio
 from vibench.config import BargeInConfig, BenchConfig, VADConfig
 from vibench.datasets.base import Utterance
@@ -28,11 +27,7 @@ from vibench.narrowband import (
     NarrowbandDeps,
     modes_for,
 )
-from vibench.picker import enterprise as ent
-from vibench.picker import enterprise_report as er
-from vibench.picker.service import SavedRun
 from vibench.picker.telephony import G711Telephony
-from vibench.picker_config import EnterpriseConfig
 from vibench.report import enterprise_sections as es
 from vibench.report import sections as s
 from vibench.stream_scorer import StreamScorer
@@ -197,38 +192,3 @@ def test_narrowband_and_resilience_sections(tmp_path: Path) -> None:
     pd.DataFrame(tl).to_csv(ctx.res / "resilience_timeline.csv", index=False)
     text = "\n".join(es.section_resilience(ctx))
     assert "dropped 0" in text and (ctx.chart_dir / "resilience_failover.png").exists()
-
-
-def test_app_views_show_architecture_and_enterprise_without_code(tmp_path: Path) -> None:
-    rtf = {"deepfilternet": ent.RtfStats.of([0.06])}
-    quality = {"raw": ent.Quality(25, 3, 50), "deepfilternet": ent.Quality(22, 2, 30)}
-    d = er.to_dict(ent.assess(EnterpriseConfig(), rtf, quality, requirements=("hipaa",)))
-    plan = {
-        "isolation": {
-            "option": "deepfilternet",
-            "label": "DFN",
-            "placement": "split",
-            "placement_meaning": "split path",
-            "comfort_noise_dbfs": None,
-            "bypass_on_8khz_telephony": False,
-        },
-        "vad": {
-            "input": "isolated",
-            "threshold": 0.35,
-            "min_silence_ms": 200,
-            "min_speech_ms": 100,
-            "speech_pad_ms": 100,
-        },
-        "stt": {"input": "raw", "vad_filter": True},
-        "notes": [],
-    }
-    (tmp_path / "pipecat_pipeline.py").write_text("x = 1\n")
-    run = SavedRun(tmp_path, {"plan": plan, "enterprise": d}, [])
-    html = ui.architecture_html(run) + ui.enterprise_card_html(run)
-    html += ui.enterprise_detail_html(run)
-    assert "<code" not in html and "<pre" not in html and "x = 1" not in html
-    assert "vip-flow" in html and "Speech-to-text" in html and "pipecat_pipeline.py" in html
-    assert "Enterprise readiness" in html and "HIPAA" in html and "vip-badge" in html
-    empty = SavedRun(tmp_path, {}, [])
-    assert "No pipeline plan" in ui.architecture_html(empty)
-    assert ui.enterprise_card_html(empty) == "" and ui.enterprise_chart_path(empty) is None
