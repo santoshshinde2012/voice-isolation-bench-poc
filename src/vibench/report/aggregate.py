@@ -18,7 +18,13 @@ def corpus_wer(df: pd.DataFrame, by: list[str]) -> pd.DataFrame:
 
 def bystander_rate(df: pd.DataFrame, by: list[str]) -> pd.DataFrame:
     """Bystander words per minute of bystander-only (or noise-only) audio."""
-    work = df.dropna(subset=["bystander_seconds"])
+    # Short non-target spans may all disappear after the boundary tolerance.
+    # CsvSink has no measurement columns at all if no file supplied them.
+    measures = ["bystander_words", "bystander_seconds"]
+    work = df.reindex(columns=[*by, *measures]).dropna(subset=measures)
+    work = work[work["bystander_seconds"] > 0]
+    if work.empty:
+        return pd.DataFrame(columns=[*by, *measures, "words_per_min"])
     grouped = work.groupby(by, sort=False)[["bystander_words", "bystander_seconds"]].sum()
     grouped = grouped.reset_index()
     grouped["words_per_min"] = 60.0 * grouped["bystander_words"] / grouped["bystander_seconds"]

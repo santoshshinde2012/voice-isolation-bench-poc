@@ -1,88 +1,132 @@
 # Inbound phone agent
 
-Call a configured Twilio number. After the disclosure, press **1** to talk to the
-assistant. When the call ends, open **Calls** in the local picker to review the
-transcript, summary, notes, and action items or download the notes as Markdown.
+[Documentation](index.md) · [Quick start](index.md#quick-start) · [Browser voice agent](live-agent.md)
+
+- [Free phone test](#run-the-free-phone-test) checks signed requests, consent and saved notes locally.
+- [Carrier simulation](#simulate-a-carrier-with-live-providers) uses live OpenAI and Krisp with synthetic audio and a temporary database.
+- [Inbound call](#connect-a-twilio-number) also uses Twilio, a public endpoint and the workspace database.
+
+**Both live paths can incur charges.** `VIBENCH_KRISP_OFFLINE=1` affects file
+benchmarks and picks only. The [phone worker](../examples/live_agent/phone.py)
+converts Twilio’s 8 kHz mono μ-law stream to 16 kHz PCM. Krisp Cloud receives the
+caller audio when selected. VIVA runs isolation locally. OpenAI receives isolated
+audio for transcription and text for replies, speech synthesis and notes.
+
+Run `make setup` once on a fresh checkout. All three workflows use the same worker
+environment. Install it from the repository root.
+
+```bash
+make live-agent-setup
+```
+
+## Run the free phone test
+
+This test needs no keys, phone number or public endpoint.
+
+```bash
+PYTHONPATH=src .cache/live-agent/bin/python \
+  -m unittest examples.live_agent.test_phone
+```
+
+Expect `OK`. The [test](../examples/live_agent/test_phone.py) checks the disclosure,
+digit selection, rejection of unsigned requests, signed WebSocket setup and
+persistence of a simulated transcript and notes in a temporary database.
+
+## Simulate a carrier with live providers
+
+This paid check runs the phone app in process. It needs no Twilio account, public
+URL or running workspace.
+
+1. Set `OPENAI_API_KEY` and `KRISP_API_KEY` in the repository’s ignored `.env` for
+   Krisp Cloud. Nonempty shell values take precedence.
+2. Prepare a 1–15 second mono PCM16 WAV at 8 kHz with a synthetic follow-up request.
+   Try “Please have Alex send the revised quote by June 12, 2027.”
+3. Run the command below with the path to your clip. For [local VIVA](live-agent.md#krisp-backends),
+   configure the SDK and replace `cloud` with `viva`.
+
+```bash
+PYTHONPATH=src VIBENCH_KRISP_BACKEND=cloud \
+  .cache/live-agent/bin/python \
+  -m examples.live_agent.check_phone_live \
+  /path/to/synthetic-call.wav
+```
+
+The [simulation](../examples/live_agent/check_phone_live.py) signs requests, sends
+digit **1** and streams μ-law packets. Expect `PASS` after outgoing media, a saved
+caller turn and reply, structured action items and Markdown rendering. The temporary
+database is removed on exit. Use a real call to verify public routing and playback.
+
+## Connect a Twilio number
+
+### 1. Configure forwarding and credentials
+
+Forward HTTPS requests and WebSocket upgrades from your public origin on port 443
+to `127.0.0.1:7866`. Expose only the phone worker. Keep the workspace and browser
+workers on loopback. Preserve request paths and Twilio signature headers.
+
+Use [.env.example](../.env.example) to configure the local `.env`. Keep credentials private.
+
+- Set `OPENAI_API_KEY` for speech, replies and notes.
+- Set `KRISP_API_KEY` and `VIBENCH_KRISP_BACKEND=cloud`, or configure
+  [local VIVA](live-agent.md#krisp-backends).
+- Set `TWILIO_ACCOUNT_SID` and `TWILIO_AUTH_TOKEN` for the account that owns the number.
+- Set `PHONE_PUBLIC_URL` to the HTTPS origin only. Omit paths, credentials, queries
+  and fragments. Replace the example host below with your public host.
 
 ```text
-Telephone → Twilio → Pipecat → Krisp Voice Isolation → OpenAI transcription
-OpenAI transcription → OpenAI chat → OpenAI speech → Pipecat → Twilio → Telephone
-
-Finalized turns → local SQLite → OpenAI structured call notes → Calls workspace
+PHONE_PUBLIC_URL=https://phone.example.org
 ```
 
-The worker uses Pipecat to decode Twilio's 8 kHz μ-law and pass 16 kHz PCM to
-Krisp Voice Isolation. OpenAI transcribes the isolated audio, generates and
-speaks the reply, and extracts the post-call notes. Voice activity and turn timing
-use the isolated audio.
-[Krisp Cloud Voice Isolation](https://developers-docs.krisp.ai/docs/realtime-voice-isolation) ·
-[Twilio Media Streams](https://www.twilio.com/docs/voice/media-streams) ·
-[OpenAI Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs)
+By default, both processes use `outputs/calls/calls.sqlite3`. For a separate call
+history, set the same `VIBENCH_CALLS_DB` path for both before launch.
 
-## Set up a pilot call
+### 2. Start the worker and workspace
 
-1. Run `make setup` if the benchmark environment is missing, then run
-   `make live-agent-setup` from the repository root.
-2. Set `OPENAI_API_KEY`, `KRISP_API_KEY`, `TWILIO_ACCOUNT_SID`, and
-   `TWILIO_AUTH_TOKEN` in the local `.env`. The first two enable the AI pipeline.
-   The Twilio credentials validate requests from the number receiving calls.
-3. Provide a public HTTPS origin on port 443 that forwards HTTPS and WebSocket
-   upgrades to `127.0.0.1:7866`. Set `PHONE_PUBLIC_URL` to that origin and run
-   `make phone`. Configure the voice-capable Twilio number's inbound webhook to
-   **POST** to `https://your-phone-origin/voice`. The webhook and media stream
-   validate Twilio signatures against this configured origin. Route the public
-   origin to the phone worker's port only.
-   [Twilio signature validation](https://www.twilio.com/docs/usage/security#validating-requests)
-4. Run `make app`, call the number, and press **1**. Ask for a concrete follow-up
-   and give an explicit owner and calendar date. Pause briefly before hanging up
-   so the last turn can finish transcribing. Open **Calls** and review the
-   notes and Markdown download once they appear.
-
-For a local development session with an existing ngrok account, run `ngrok http 7866`
-to obtain the HTTPS origin. In the Twilio number's **Voice configuration** set
-**A call comes in** to **Webhook**, with **HTTP POST** and the origin followed by
-`/voice`. Use the Account SID and Auth Token for the account that owns the number.
-[Twilio inbound setup](https://www.twilio.com/docs/voice/tutorials/how-to-respond-to-incoming-phone-calls)
-
-To try the same conversation and notes in the browser before connecting the number,
-see [Live voice agent](live-agent.md).
-
-The default Cloud path sends caller audio to Krisp and uses Pipecat Smart Turn.
-For local isolation, install the VIVA SDK and configure its key and model as
-described in [Live voice agent](live-agent.md). Select a specific backend with
-`VIBENCH_KRISP_BACKEND=cloud` or `VIBENCH_KRISP_BACKEND=viva`.
-
-The default speech models and voice are in `.env.example`. The notes extractor uses
-the default chat model unless `OPENAI_NOTES_MODEL` is set. Notes generation can fail
-while the transcript remains available. Action items are a reviewable record of
-follow-ups from the call.
-
-The pilot stores the call IDs, finalized transcript turns, and derived notes in
-`outputs/calls/calls.sqlite3` by default. The public phone worker serves Twilio
-signaling and media; the local picker serves call history. Both processes need
-the same `VIBENCH_CALLS_DB` path if you override it. The worker does not save
-audio recordings. Real calls can use Twilio and OpenAI credits.
-
-## Offline verification
+**Terminal 1** starts the phone worker. Leave it running.
 
 ```bash
-PYTHONPATH=src .cache/live-agent/bin/python -m unittest examples.live_agent.test_phone
+make phone
 ```
 
-The test signs sample Twilio requests, exercises the consent and WebSocket
-flow, and verifies persisted notes using a local stand-in for the speech pipeline.
+Expect the worker to listen on `127.0.0.1:7866`. The phone route always uses
+isolation. Browser worker port overrides and `MODE` apply to `make live-agent`.
 
-## Test the configured providers
-
-Run a simulated carrier call against the real Krisp and OpenAI providers. Use an
-8 kHz mono PCM16 WAV containing a short synthetic request for a follow-up.
-The check uses provider credits and an isolated temporary database.
+In **terminal 2**, start the workspace or reuse one with the same database settings.
 
 ```bash
-PYTHONPATH=src VIBENCH_KRISP_BACKEND=cloud .cache/live-agent/bin/python \
-  -m examples.live_agent.check_phone_live /path/to/synthetic-call.wav
+VIBENCH_KRISP_OFFLINE=1 make app
 ```
 
-The check exercises signed call setup, audio in and out, transcript persistence,
-structured action items, and the Markdown export. A call from a physical phone
-uses the Twilio number and public webhook from the setup above.
+Open [Calls](http://127.0.0.1:7861/?screen=calls) on the machine running the app.
+
+### 3. Set the webhook and place a call
+
+1. Set the number’s inbound voice webhook to **HTTP POST** at your public origin
+   followed by `/voice`. For the example above, use `https://phone.example.org/voice`.
+2. Call the number. Listen to the AI and transcription disclosure, then press **1**
+   to continue. Another digit or an eight-second input timeout ends the call.
+3. Wait for the greeting. Ask for a follow-up with an owner and a date, wait for
+   the assistant to finish and hang up.
+4. Open the record in **Calls**. Review the transcript and action items.
+   Select **Download notes** once the summary appears.
+
+SQLite stores the call SID, timestamps, status, finalized turns and notes. The worker
+writes no call audio files. Keep the database and downloads private. Action items
+require human follow-up.
+
+## Troubleshooting
+
+- **Startup fails.** Check the HTTPS origin, account SID, token and provider
+  settings. Restart affected processes after editing `.env`.
+- **The webhook returns 403.** Match the account and public origin to the incoming
+  number. Both `POST /voice` and `POST /voice/accept` require signed forms.
+- **The call drops after 1.** Check WebSocket forwarding to `/media/{CallSid}/`,
+  including the trailing slash and no query. The worker expects the `connected`
+  and `start` events within five seconds.
+- **The call ends early.** Check the worker log for media or provider errors.
+  The phone conversation has a 30-minute limit.
+- **Missing call.** Compare database paths. Simulated calls use a temporary
+  database. See [verification](verification.md) for the scope of each test.
+- **Only the transcript appears.** Notes need a finalized caller turn. Check
+  `OPENAI_NOTES_MODEL`, which defaults to `OPENAI_MODEL`. Saved turns remain
+  available if extraction fails.

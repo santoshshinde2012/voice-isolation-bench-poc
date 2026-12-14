@@ -26,6 +26,7 @@ export interface DemoRoute {
 }
 
 const ROOT = "/api/demo-calls";
+const REQUEST_TIMEOUT_MS = 8000;
 
 async function checked(response: Response, message: string): Promise<Response> {
   if (!response.ok) throw new Error(message);
@@ -53,7 +54,46 @@ export async function appendDemoTurn(id: string, index: number, signal?: AbortSi
 }
 
 export async function endDemoCall(id: string): Promise<void> {
-  await checked(await fetch(`${callRoot(id)}/end`, { method: "POST" }), "Could not finish the demo call.");
+  await checked(await fetch(`${callRoot(id)}/end`, {
+    method: "POST", keepalive: true, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  }), "Could not finish the demo call.");
+}
+
+function pause(ms: number, signal: AbortSignal) {
+  return new Promise<void>((resolve) => {
+    function done() {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", done);
+      resolve();
+    }
+    const timer = setTimeout(done, ms);
+    signal.addEventListener("abort", done, { once: true });
+  });
+}
+
+/** Stop at a turn boundary so a pending write cannot race the final notes. */
+export async function playDemoCall(
+  route: DemoRoute,
+  signal: AbortSignal,
+  onTurnSaved: (count: number) => void,
+  onSaving: () => void,
+): Promise<string> {
+  signal.throwIfAborted();
+  // Let the start request return its ID even if End was pressed in the meantime.
+  const id = await startDemoCall(route.mode, AbortSignal.timeout(REQUEST_TIMEOUT_MS));
+  try {
+    for (const [index, turn] of route.turns.entries()) {
+      if (signal.aborted) break;
+      await pause(turn.pauseMs, signal);
+      if (signal.aborted) break;
+      await appendDemoTurn(id, index, AbortSignal.timeout(REQUEST_TIMEOUT_MS));
+      onTurnSaved(index + 1);
+    }
+    onSaving();
+  } finally {
+    await endDemoCall(id);
+  }
+  return id;
 }
 
 /** Split a turn so the words that leaked in from the background can be highlighted. */

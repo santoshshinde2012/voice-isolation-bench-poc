@@ -3,7 +3,7 @@ import { TradeoffCharts } from "../charts/TradeoffCharts";
 import { WorkspaceIcon } from "../components/WorkspaceIcon";
 import { transcriptCaveat } from "../domain/benchmarkEvidence";
 import type { RunDocument } from "../domain/types";
-import { workspaceHref } from "../domain/workspaceRoute";
+import { RunLink } from "../widgets/RunLink";
 import "./details-view.css";
 
 const ANALYSIS_LINKS = [
@@ -33,14 +33,9 @@ function DetailGroup({
       <ul>
         {links.map((item) => (
           <li key={item.id}>
-            <a href={workspaceHref({ screen: "results", runId, view: item.id })}
-              onClick={(event) => {
-                if (!onNavigate || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-                event.preventDefault();
-                onNavigate(item.id);
-              }}>
+            <RunLink runId={runId} view={item.id} onNavigate={onNavigate}>
               {item.label} <WorkspaceIcon name="arrow" size={16} />
-            </a>
+            </RunLink>
           </li>
         ))}
       </ul>

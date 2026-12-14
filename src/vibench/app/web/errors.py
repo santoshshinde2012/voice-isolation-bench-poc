@@ -9,3 +9,7 @@ class RunNotFoundError(Exception):
     def __init__(self, run_id: str) -> None:
         super().__init__(run_id)
         self.run_id = run_id
+
+
+class UnreadableRunError(Exception):
+    """The run exists but its files cannot be decoded into a complete document."""

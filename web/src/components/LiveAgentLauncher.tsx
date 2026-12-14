@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { readLiveAgentStatus, type LiveAgentMode, type LiveAgentStatus } from "../data/liveAgentStatus";
+import { useCallLoad } from "../hooks/useCallLoad";
 import { BrowserVoiceCall, VoiceStage } from "./BrowserVoiceCall";
 import { DemoCallPanel } from "./DemoCallPanel";
 import "./live-agent-launcher.css";
@@ -24,49 +25,12 @@ function RunnerSetup() {
   );
 }
 
+type ActiveCall = "demo" | "microphone" | null;
+
 export function LiveAgentLauncher({ isStatic, onFinished }: {
   isStatic: boolean;
   onFinished: (id: string) => void;
 }) {
-  const [status, setStatus] = useState<LiveAgentStatus | null>(null);
-  const [mode, setMode] = useState<LiveAgentMode>("isolated");
-  const [attempt, setAttempt] = useState(0);
-
-  useEffect(() => {
-    if (isStatic) return;
-    const controller = new AbortController();
-    void readLiveAgentStatus(controller.signal).then(
-      (response) => { if (!controller.signal.aborted) setStatus(response); },
-      () => {
-        if (!controller.signal.aborted) {
-          setStatus({ destinations: [], message: "Could not check the local live agent." });
-        }
-      },
-    );
-    return () => controller.abort();
-  }, [isStatic, attempt]);
-
-  return (
-    <div className="live-test-stack">
-      <LiveAgentControls isStatic={isStatic} status={status} mode={mode}
-        onModeChange={setMode} onFinished={onFinished} onRetry={() => {
-          setStatus(null);
-          setAttempt((previous) => previous + 1);
-        }} />
-      {!isStatic && <DemoCallPanel onFinished={onFinished} />}
-    </div>
-  );
-}
-
-export function LiveAgentControls({ isStatic, status, mode, onModeChange, onRetry, onFinished }: {
-  isStatic: boolean;
-  status: LiveAgentStatus | null;
-  mode: LiveAgentMode;
-  onModeChange: (mode: LiveAgentMode) => void;
-  onRetry: () => void;
-  onFinished: (id: string) => void;
-}) {
-  const [busy, setBusy] = useState(false);
   if (isStatic) {
     return (
       <section className="live-agent-launcher">
@@ -75,6 +39,36 @@ export function LiveAgentControls({ isStatic, status, mode, onModeChange, onRetr
       </section>
     );
   }
+  return <LocalLiveTests onFinished={onFinished} />;
+}
+
+function LocalLiveTests({ onFinished }: { onFinished: (id: string) => void }) {
+  const { value, loading, error, refresh } = useCallLoad(readLiveAgentStatus);
+  const [mode, setMode] = useState<LiveAgentMode>("isolated");
+  const [activeCall, setActiveCall] = useState<ActiveCall>(null);
+  const status = error ? { destinations: [], message: "Could not check the local live agent." } : value;
+
+  return (
+    <div className="live-test-stack">
+      <LiveAgentControls status={status} refreshing={loading} mode={mode} onModeChange={setMode}
+        activeCall={activeCall} onActive={(busy) => setActiveCall(busy ? "microphone" : null)}
+        onFinished={onFinished} onRetry={refresh} />
+      <DemoCallPanel blocked={activeCall === "microphone"} onActive={(busy) => setActiveCall(busy ? "demo" : null)}
+        onFinished={onFinished} />
+    </div>
+  );
+}
+
+export function LiveAgentControls({ status, refreshing = false, mode, onModeChange, onRetry, onFinished, activeCall, onActive }: {
+  status: LiveAgentStatus | null;
+  refreshing?: boolean;
+  mode: LiveAgentMode;
+  onModeChange: (mode: LiveAgentMode) => void;
+  onRetry: () => void;
+  onFinished: (id: string) => void;
+  activeCall: ActiveCall;
+  onActive: (active: boolean) => void;
+}) {
   if (!status) {
     return <div className="live-agent-launcher"><VoiceStage state="starting" title="Checking the local agent…" /></div>;
   }
@@ -86,7 +80,9 @@ export function LiveAgentControls({ isStatic, status, mode, onModeChange, onRetr
         <VoiceStage state="offline" title="Voice agent is offline"
           description={status.message || "Start the local runner for a microphone call, or play the $0 demo call below."}>
           <div className="voice-stage-action">
-            <button className="bench-button bench-primary" type="button" onClick={onRetry}>Check again</button>
+            <button className="bench-button bench-primary" type="button" disabled={refreshing || !!activeCall} onClick={onRetry}>
+              {refreshing ? "Checking…" : "Check again"}
+            </button>
           </div>
         </VoiceStage>
         <RunnerSetup />
@@ -95,27 +91,41 @@ export function LiveAgentControls({ isStatic, status, mode, onModeChange, onRetr
   }
   const details = MODE_DETAILS[active.mode];
   return (
-    <section className="live-agent-launcher">
-      <BrowserVoiceCall mode={active.mode} onActive={setBusy} onFinished={onFinished} />
+    <fieldset className="live-agent-launcher" aria-label="Microphone call" disabled={refreshing}>
+      <BrowserVoiceCall mode={active.mode} blocked={activeCall === "demo"} onActive={onActive} onFinished={onFinished} />
       <div className="live-agent-routing">
         <div className="live-agent-routing-copy">
           <p id="live-routing-label">Audio routing</p>
           <p id="live-routing-description">{details.description}</p>
         </div>
-        {status.destinations.length > 1 ? (
-          <div className="bench-field">
-            <select aria-labelledby="live-routing-label" aria-describedby="live-routing-description"
-              value={active.mode} disabled={busy} onChange={(event) => {
-                const selected = status.destinations.find((destination) => destination.mode === event.target.value);
-                if (selected) onModeChange(selected.mode);
-              }}>
-              {status.destinations.map((destination) => (
-                <option value={destination.mode} key={destination.mode}>{MODE_DETAILS[destination.mode].label}</option>
-              ))}
-            </select>
-          </div>
-        ) : <p className="live-agent-mode">{details.label}</p>}
+        <div className="live-agent-route-actions">
+          {status.destinations.length > 1 ? (
+            <div className="bench-field">
+              <select aria-labelledby="live-routing-label" aria-describedby="live-routing-description"
+                value={active.mode} disabled={activeCall === "microphone"} onChange={(event) => {
+                  const selected = status.destinations.find((destination) => destination.mode === event.target.value);
+                  if (selected) onModeChange(selected.mode);
+                }}>
+                {status.destinations.map((destination) => (
+                  <option value={destination.mode} key={destination.mode}>{MODE_DETAILS[destination.mode].label}</option>
+                ))}
+              </select>
+            </div>
+          ) : <p className="live-agent-mode">{details.label}</p>}
+          <button className="bench-button" type="button" disabled={!!activeCall}
+            onClick={() => {
+              // Keep the visible route selected if a preferred worker just came online.
+              onModeChange(active.mode);
+              onRetry();
+            }}>
+            {refreshing ? "Checking…" : "Refresh routes"}
+          </button>
+          <span className="sr-only" role="status">
+            {refreshing ? "Checking available routes" : status.destinations.length === 1
+              ? "One audio route available" : `${status.destinations.length} audio routes available`}
+          </span>
+        </div>
       </div>
-    </section>
+    </fieldset>
   );
 }

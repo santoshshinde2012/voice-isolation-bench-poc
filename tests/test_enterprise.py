@@ -103,6 +103,33 @@ def test_quality_verdicts() -> None:
     assert "Krisp API" in ent.quality_verdict(QUALITY["krisp"], raw, True).note
 
 
+def test_missing_quality_is_inconclusive_and_cannot_win() -> None:
+    cfg = EnterpriseConfig()
+    raw = QUALITY["raw"]
+    missing = ent.Quality(15.0, math.nan, math.nan)
+    verdict = ent.quality_verdict(missing, raw, False)
+    assert verdict.status == ent.NOT_MEASURED and "nan" not in verdict.note
+    result = ent.assess(cfg, RTF, {"raw": raw, "krisp": missing})
+    assert result.recommended is None
+    conditional = ent.Quality(30.0, 1.0, 1.0)
+    result = ent.assess(cfg, RTF, {"raw": raw, "rnnoise": conditional})
+    assert result.recommended == "rnnoise_local"
+
+
+def test_failed_quality_never_wins_even_with_stronger_compliance() -> None:
+    cfg = EnterpriseConfig()
+    quality = {"raw": ent.Quality(15, 1, 0), "rnnoise": ent.Quality(40, 2, 9)}
+    failed = ent.assess(cfg, RTF, quality)
+    assert _by(failed.scorecards, "rnnoise_local").dims["Quality"].status == ent.FAIL
+    assert failed.recommended is None
+    assert "quality" in failed.recommendation.lower()
+
+    # Zero egress is a pass for local RNNoise and conditional for the VIVA SDK.
+    quality["krisp"] = QUALITY["krisp"]
+    conditional = ent.assess(cfg, RTF, quality, requirements=("zero_egress",))
+    assert conditional.recommended == "krisp_viva_sdk"
+
+
 def test_unknown_inputs_are_rejected() -> None:
     with pytest.raises(ValueError, match="requirements"):
         _assess(("moon",))

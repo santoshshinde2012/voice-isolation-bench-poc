@@ -52,6 +52,43 @@ def test_bad_inputs_raise_clear_errors(tmp_path: Path) -> None:
         parse_pasted_transcripts("no separator here")
 
 
+@pytest.mark.parametrize(
+    ("name", "data", "reason"),
+    [
+        ("a.segments.json", b"{}", "array"),
+        ("a.segments.json", b'[{"start": 0}]', "start, end and label"),
+        ("a.segments.json", b'[{"start": 0, "end": NaN, "label": "noise"}]', "finite"),
+        ("a.labels.txt", b"b\t1\tprimary", "numbers"),
+        ("a.labels.txt", b"0.3\t0.2\tprimary", "start < end"),
+        ("a.txt", b"\xff", "UTF-8"),
+    ],
+)
+def test_invalid_sidecars_are_input_errors(
+    tmp_path: Path, name: str, data: bytes, reason: str
+) -> None:
+    _wav(tmp_path / "a.wav")
+    (tmp_path / name).write_bytes(data)
+    with pytest.raises(InputError, match=reason):
+        list(UserFolderDataset(tmp_path).items())
+
+
+def test_recordings_cannot_share_a_playback_id(tmp_path: Path) -> None:
+    _wav(tmp_path / "Call.wav")
+    _wav(tmp_path / "call.flac")
+    with pytest.raises(InputError, match="unique name"):
+        list(UserFolderDataset(tmp_path).items())
+
+
+def test_unreadable_or_empty_recordings_are_input_errors(tmp_path: Path) -> None:
+    audio = tmp_path / "broken.wav"
+    audio.write_bytes(b"invalid")
+    with pytest.raises(InputError, match=r"Cannot read broken\.wav"):
+        list(UserFolderDataset(tmp_path).items())
+    _wav(audio, seconds=0)
+    with pytest.raises(InputError, match="contains no audio"):
+        list(UserFolderDataset(tmp_path).items())
+
+
 def test_pasted_transcript_parsing() -> None:
     assert parse_pasted_transcripts("a.wav: hi there\n\nb: ok: yes\n") == {
         "a.wav": "hi there",

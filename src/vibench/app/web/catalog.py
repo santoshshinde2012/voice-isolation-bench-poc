@@ -7,10 +7,11 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
+from vibench.app.web.labels import VOICE_BUDGET_MS
 from vibench.app.web.models import Catalog, KrispCapability, NamedChoice, PresetInfo
 from vibench.config import BenchConfig
+from vibench.krisp_protocol import offline
 from vibench.picker.enterprise import REQUIREMENTS
-from vibench.picker.factory import offline
 from vibench.picker_config import SCENARIOS
 
 SCENARIO_LABELS = {
@@ -26,9 +27,11 @@ def _krisp_capability(cfg: BenchConfig, env: Mapping[str, str]) -> KrispCapabili
     if "krisp" not in picker.options:
         return KrispCapability(status="disabled")
     model = picker.krisp_api.model
+    if offline(env):
+        return KrispCapability(status="offline", model=model)
     if not env.get(picker.krisp_api.api_key_env, "").strip():
         return KrispCapability(status="key_required", model=model)
-    return KrispCapability(status="offline" if offline(env) else "ready", model=model)
+    return KrispCapability(status="ready", model=model)
 
 
 def catalog_from_config(cfg: BenchConfig, env: Mapping[str, str] | None = None) -> Catalog:
@@ -55,7 +58,7 @@ def catalog_from_config(cfg: BenchConfig, env: Mapping[str, str] | None = None) 
         ],
         default_network=cfg.picker.enterprise.default_network,
         default_monthly_hours=float(cfg.picker.monthly_hours),
-        voice_budget_ms=300,
+        voice_budget_ms=VOICE_BUDGET_MS,
         max_recordings=cfg.picker.max_files,
         krisp=_krisp_capability(cfg, env or {}),
     )

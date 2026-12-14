@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -137,6 +138,16 @@ def test_enterprise_section_writes_charts_tables_and_no_code(tmp_path: Path) -> 
     assert lat["label"].str.contains("measured from this machine").any()
     assert lat["label"].str.contains("us region", case=False).any()
     assert "Air-gapped / zero audio egress" in text
+
+
+@pytest.mark.filterwarnings("error:Tight layout not applied")
+def test_capacity_chart_when_only_cloud_is_measured(tmp_path: Path) -> None:
+    ctx = _ctx(tmp_path)
+    cloud = ctx.krisp[ctx.krisp.enhancer.isin(["raw", "krisp_api"])]
+    es.section_enterprise(replace(ctx, main=cloud, krisp=cloud))
+    assert (ctx.chart_dir / "enterprise_capacity_cost.png").is_file()
+    capacity = pd.read_csv(ctx.summary_dir / "enterprise_capacity.csv")
+    assert capacity["streams_per_core"].isna().all()
 
 
 def test_narrowband_and_resilience_sections(tmp_path: Path) -> None:

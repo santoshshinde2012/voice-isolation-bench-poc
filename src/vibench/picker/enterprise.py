@@ -304,6 +304,12 @@ def compliance_row(key: str, d: DeploymentProfile, requirements: Sequence[str]) 
 def quality_verdict(q: Quality | None, raw: Quality | None, proxy: bool) -> Verdict:
     if q is None or raw is None:
         return Verdict(NOT_MEASURED, "no measured quality for this option")
+    if not all(
+        math.isfinite(value)
+        for item in (q, raw)
+        for value in (item.wer_pct, item.false_barge_ins_per_min)
+    ):
+        return Verdict(NOT_MEASURED, "quality needs WER and false barge-ins for both options")
     suffix = " (measured through the Krisp API, same VIVA line-up)" if proxy else ""
     fewer_cuts = q.false_barge_ins_per_min < raw.false_barge_ins_per_min
     wer_ok = q.wer_pct <= raw.wer_pct
@@ -432,6 +438,11 @@ def _recommend(
     ok = [c for c in cards if all(c.dims[b].status != FAIL for b in blocking)]
     if not ok:
         return None, "No deployment meets the selected requirements and latency budget."
+    candidates = [c for c in ok if c.dims["Quality"].status in (PASS, CONDITIONAL)]
+    if not candidates:
+        if any(c.dims["Quality"].status == FAIL for c in ok):
+            return None, "No eligible deployment met the minimum quality criteria."
+        return None, "No eligible deployment has enough quality data for a recommendation."
 
     def key(c: Scorecard) -> tuple[int, int, float, int]:
         q = quality.get(deployments[c.deployment].option)
@@ -444,15 +455,15 @@ def _recommend(
             STATUS_ORDER[c.overall],
         )
 
-    best = min(ok, key=key)
+    best = min(candidates, key=key)
     text = f"{best.label}."
     if best.dims["Compliance"].status != PASS:
         text += f" Condition: {best.dims['Compliance'].note}."
-    excluded = [
-        f"{c.label} ({', '.join(b.lower() for b in blocking if c.dims[b].status == FAIL)})"
-        for c in cards
-        if c not in ok
-    ]
+    excluded = []
+    for card in cards:
+        failed = [dim.lower() for dim in (*blocking, "Quality") if card.dims[dim].status == FAIL]
+        if failed:
+            excluded.append(f"{card.label} ({', '.join(failed)})")
     if excluded:
         text += " Ruled out: " + "; ".join(excluded) + "."
     return best.deployment, text
@@ -471,7 +482,7 @@ def rtf_from_rows(rows: Sequence[FileMeasurement]) -> dict[str, RtfStats]:
 def quality_from_ranking(ranking: Ranking) -> dict[str, Quality]:
     """Best-scored placement of each option (the ranking is already sorted)."""
     out: dict[str, Quality] = {}
-    for r in ranking.ranked:
+    for r in ranking.eligible:
         s = r.summary
         if s.option in out or not math.isfinite(s.wer_pct):
             continue

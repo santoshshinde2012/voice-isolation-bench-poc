@@ -126,7 +126,7 @@ def tradeoff_chart(
     fig.text(
         0.01,
         0.01,
-        "star = recommended, square = raw, x = not ranked (over budget or missing files)",
+        "star = recommended, square = raw, x = not ranked",
         fontsize=7,
         color="#667085",
     )

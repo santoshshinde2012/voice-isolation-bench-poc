@@ -8,6 +8,14 @@ from typing import Any, Protocol
 
 from vibench.picker_config import KrispApiConfig
 
+OFFLINE_ENV = "VIBENCH_KRISP_OFFLINE"
+
+
+def offline(env: Mapping[str, str]) -> bool:
+    """Whether benchmarks and picks must replay saved Krisp API output only."""
+    return env.get(OFFLINE_ENV, "").strip().lower() in ("1", "true", "yes")
+
+
 # error codes the docs mark as safe to retry (session-level)
 _RETRYABLE_CODES = frozenset(
     {

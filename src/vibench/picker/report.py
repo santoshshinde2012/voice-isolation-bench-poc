@@ -431,5 +431,8 @@ def write_run(run: PickRun, out_dir: Path) -> Path:
             for stem, views in run.diffs.items()
         },
     }
-    (folder / "run.json").write_text(json.dumps(meta, indent=1), encoding="utf-8")
+    # Readers use run.json as the completion marker. Publish only complete JSON.
+    pending = folder / "run.json.partial"
+    pending.write_text(json.dumps(meta, indent=1), encoding="utf-8")
+    pending.replace(folder / "run.json")
     return folder

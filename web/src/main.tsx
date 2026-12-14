@@ -13,7 +13,7 @@ function Root() {
     return () => { cancelled = true; };
   }, []);
   if (!source) {
-    return <main className="workspace workspace-main">
+    return <main className="workspace-main">
       <p className="workspace-message" role="status">Connecting to the benchmark workspace…</p>
     </main>;
   }

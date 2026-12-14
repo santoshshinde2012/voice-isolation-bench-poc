@@ -1,47 +1,95 @@
-# Adding a commercial voice isolation API
+# Add a remote voice isolation provider
 
-Every isolation option is an `Enhancer` plugin (`src/vibench/enhancers/base.py`): it takes a
-16 kHz mono clip and returns a cleaned clip of the same length. The Krisp adapter
-(`src/vibench/enhancers/krisp_api.py`) is the reference for a cloud API:
+[Documentation](index.md) · [Project overview](../README.md) · [Architecture](architecture-review.md) · [Verification](verification.md)
 
-- read the key from an environment variable named in config, never from a file in the repo;
-- keep the key in a private attribute, mask it in `repr`, never log it;
-- inject the network layer (an HTTP `post` callable, a WebSocket `connect` callable) so tests
-  use fakes and no test makes a paid call;
-- retry only errors the vendor marks as retryable, with backoff; raise one clear error type;
-- set `warm_up=False` on the `OptionSpec` so the picker does not spend money on warm-up calls;
-- add its algorithmic latency to `picker.algorithmic_latency_ms` with a source comment.
+**Keep paid processing off by default.** A remote enhancer can send recordings
+outside the machine. Before a live run, check permission to share the recordings,
+[dataset licenses](../DATA_LICENSES.md), the provider’s data handling terms and
+the expected charges.
 
-Then register it with `@ENHANCERS.register("<name>")`, add the module to `PLUGIN_MODULES` in
-`src/vibench/factory.py`, and add an option for it in `build_options`
-(`src/vibench/picker/factory.py`), enabled only when its key is set.
+[Implement the adapter](#implement-the-adapter) · [Prevent unintended requests](#prevent-unintended-requests) · [Verify without credentials](#verify-without-credentials)
 
-The notes below were checked on the vendors' public pages. They are starting points, not
-code: nothing in this repo calls these services. Check current terms and prices before use,
-and check each vendor's terms before sending third-party recordings (for example the
-CC BY-NC Krisp set) to it.
+## Implement the adapter
 
-## ElevenLabs Voice Isolator
+Use the [Krisp adapter](../src/vibench/enhancers/krisp_api.py) as a working
+example of the [RemoteEnhancer protocol](../src/vibench/enhancers/base.py).
+Give a live adapter a stable `name`, `general = True`, a positive integer
+`concurrency` and an `enhance(clip: AudioClip) -> AudioClip` method.
 
-- API: `POST https://api.elevenlabs.io/v1/audio-isolation`, multipart upload with an `audio`
-  file field, `xi-api-key` header. Files up to 500 MB and 1 hour. Batch, not streaming.
-- Docs: https://elevenlabs.io/docs/overview/capabilities/voice-isolator
-- Pricing: https://elevenlabs.io/pricing/api
-- Fit: offline file processing; latency budget does not apply to a batch upload, so set its
-  latency to the measured round trip and treat it as an offline option.
+- **Audio** must stay time-aligned, finite, mono and `float32`. Preserve the input rate and length. Check for truncated responses before padding or trimming.
+- **Unavailable clips** raise `EnhancerUnavailableError`. Use a provider-specific exception for failed requests.
+- **Network requests** need timeouts and cleanup. Inject the client, clock and sleep function. Retry only transient errors because retries can resend billable audio.
+- **Credentials** come from the environment. Store the variable name in [typed configuration](../src/vibench/picker_config.py). Keep secrets out of logs, exceptions, object representations and run artifacts.
 
-## ai-coustics
+## Connect the benchmark and picker
 
-- The hosted enhancement API has been retired; the current product is an SDK
-  that runs on your CPU with a license key.
-- Docs: https://docs.ai-coustics.com/ and https://docs.ai-coustics.com/models/get-started/pricing
-- Fit: a local enhancer plugin wrapping their SDK, similar to the DeepFilterNet plugin, with
-  the license key read from an environment variable.
+### Register the benchmark plugin
 
-## NVIDIA Background Noise Removal (Maxine BNR)
+1. Decorate the factory with `@ENHANCERS.register("vendor_api")`.
+2. Add the module to `PLUGIN_MODULES` and its builder to `ENHANCER_BUILDERS` in the [benchmark factory](../src/vibench/factory.py).
+3. Select it through `enhancers`. Resolve replay first, then skip live processing if the credential is missing.
 
-- Hosted preview: gRPC at `grpc.nvcf.nvidia.com:443` with an NGC API key, using the client in
-  https://github.com/NVIDIA-Maxine/nim-clients (16-bit mono WAV, up to 35 MB / 6 minutes).
-  Self-hosting runs the NIM container on an NVIDIA GPU.
-- Docs: https://build.nvidia.com/nvidia/bnr/api and https://build.nvidia.com/nvidia/bnr/deploy
-- Fit: the preview is for evaluation; production use needs an NVIDIA AI Enterprise license.
+### Build the picker option
+
+Handle `picker.options` in [build_options](../src/vibench/picker/factory.py).
+If a credential is missing, use [OptionSpec](../src/vibench/picker/models.py)
+to explain why the option is unavailable.
+
+```python
+from vibench.picker.models import OptionSpec
+
+option = OptionSpec(
+    name="vendor",
+    label="Vendor API",
+    enhancer=None,
+    latency_key="vendor_api",
+    unavailable_reason="Set VENDOR_API_KEY to enable live processing.",
+)
+```
+
+- Map `latency_key` to the documented algorithmic delay in `picker.algorithmic_latency_ms`.
+- Use the option name (`vendor` here) in `picker.cost.api_prices_usd_per_hour`. The [cost estimator](../src/vibench/picker/cost.py) treats unpriced options as local. Supply a sourced rate or extend it to show unknown cost.
+
+## Prevent unintended requests
+
+### Identify billable inputs
+
+- **Batch runs** can bill for main and near-silence inputs missing from cache. With `concurrency > 1`, [prefill](../src/vibench/pipeline.py) runs before the benchmark checks completed CSV rows.
+- **Picker runs** share [enhanced audio](../src/vibench/picker/passes.py) across placements. The optional 8 kHz pass generates new inputs that can incur charges.
+- **Warm-up** is skipped when [EnhancedAudioCache](../src/vibench/enhancers/cache.py) recognizes a `RemoteEnhancer`. Preserve `concurrency` on wrappers. `OptionSpec` has no `warm_up` field.
+
+### Enforce cache replay
+
+Give the provider an explicit replay mode that takes precedence over credentials
+in both factories. Use [CacheOnlyEnhancer](../src/vibench/enhancers/replay.py).
+A cache miss must leave the clip unavailable.
+
+- Benchmark keys use recording IDs. Picker keys use file digests. Choose fresh [cache directories](benchmark-reference.md#cache-and-run-identity) when changing models or settings.
+- Reject fallback audio before scoring or caching it under the primary provider’s name.
+- Placement and streaming checks read remote output from cache only. Exclude batch-only providers from the streaming check, which assumes a native stream.
+- For [enterprise narrowband checks](../src/vibench/enterprise_checks.py), list remote names in `enterprise_checks.narrowband.cache_only`.
+
+## Expose the option in the workspace
+
+**The existing controls apply only to Krisp.** Neither `VIBENCH_KRISP_OFFLINE` nor
+[Include Krisp](../web/src/components/KrispSelection.tsx) disables another provider.
+[Live calls](live-agent.md) use separate workers.
+
+1. Expose availability through the [catalog](../src/vibench/app/web/catalog.py) without contacting the provider.
+2. Explain what audio leaves the machine and when charges apply before the user opts in.
+3. Validate the choice for [presets and uploads](../src/vibench/app/web/http.py). Enforce it in the [picker engine](../src/vibench/picker/engine.py) before either scoring pass.
+
+## Verify without credentials
+
+- Use [fake transports](../tests/test_krisp_api.py) to check retries, truncated responses and redaction.
+- Extend [contract tests](../tests/test_enhancer_contract.py) for output shape, timing and silence.
+- In [factory tests](../tests/test_factory_builders.py), check replay with and without a dummy credential. Verify a fallback leaves the primary cache empty.
+- Assert zero provider requests on cache hits, replay misses, [placement and streaming checks](../tests/test_bench_placements_streaming.py) and [deselection](../tests/test_web_api.py).
+
+Run `make check` from the repository root. For UI changes, run the [web checks](verification.md#web-workspace) too.
+
+## Vendor research leads
+
+- [ElevenLabs Voice Isolator](https://elevenlabs.io/docs/overview/capabilities/voice-isolator)
+- [ai-coustics documentation](https://docs.ai-coustics.com/)
+- NVIDIA Maxine Background Noise Removal · [API](https://build.nvidia.com/nvidia/bnr/api) · [Deployment](https://build.nvidia.com/nvidia/bnr/deploy) · [Example clients](https://github.com/NVIDIA-Maxine/nim-clients)

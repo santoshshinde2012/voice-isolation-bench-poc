@@ -4,7 +4,10 @@ import { describe, expect, it, vi } from "vitest";
 import { AppHeader } from "../components/AppHeader";
 import { LiveAgentControls } from "../components/LiveAgentLauncher";
 import { CallsApiError, type CallDetail } from "../data/callsApi";
+import type { DemoRoute } from "../data/demoCall";
 import { parseLiveAgentStatus } from "../data/liveAgentStatus";
+import { DemoRoutePicker } from "../widgets/DemoRoutePicker";
+import { DemoTranscript } from "../widgets/DemoTranscript";
 import { CallDetails, CallHistory, CallsView } from "./CallsView";
 
 const startedAt = "2026-12-12T10:00:00Z";
@@ -81,8 +84,33 @@ describe("call history and records", () => {
 });
 
 describe("live test and local navigation", () => {
+  it("identifies the selected route and exposes only saved turns in the transcript", () => {
+    const route: DemoRoute = {
+      mode: "raw", label: "Raw audio",
+      metrics: { turns: 2, falseBargeIns: 1, bystanderWords: 2, clippedWords: 0, turnStartDelayMs: 85 },
+      turns: [
+        { speaker: "caller", text: "Yes. Weather update.", pauseMs: 20, bystanderWords: 2,
+          clippedWords: 0, falseBargeIn: false, leaked: "Weather update." },
+        { speaker: "assistant", text: "Thanks.", pauseMs: 20, bystanderWords: 0,
+          clippedWords: 0, falseBargeIn: true, leaked: "" },
+      ],
+    };
+    const picker = renderToStaticMarkup(createElement(DemoRoutePicker, {
+      mode: "raw", disabled: false, routes: [route], onChange: vi.fn(),
+    }));
+    expect(picker).toContain("Demo call route");
+    expect(picker).toContain("(selected)");
+    expect(picker).toContain("85 ms");
+    const transcript = renderToStaticMarkup(createElement(DemoTranscript, { route, saved: 1, playing: true }));
+    expect(transcript).toContain("1 / 2");
+    expect(transcript).toContain("+2 bystander words");
+    expect(transcript).toContain("Weather update.</mark>");
+    expect(transcript).not.toContain("Thanks.");
+    expect(transcript).not.toContain("False barge-in</span>");
+  });
+
   it("shows setup while offline and offers an in-page call with the selected routing", () => {
-    const props = { isStatic: false, mode: "split" as const, onModeChange: vi.fn(),
+    const props = { mode: "split" as const, onModeChange: vi.fn(), activeCall: null, onActive: vi.fn(),
       onRetry: vi.fn(), onFinished: vi.fn() };
     const offline = renderToStaticMarkup(createElement(LiveAgentControls, { ...props, status: { destinations: [] } }));
     expect(offline).toContain("Check again");
@@ -97,8 +125,26 @@ describe("live test and local navigation", () => {
     expect(online).toContain('<option value="split" selected="">Krisp split path</option>');
     expect(online).toContain('data-state="idle"');
     expect(online).toContain("Start call");
+    expect(online).toContain(">Refresh routes</button>");
     expect(online).toContain("Your transcript and notes appear in Calls");
+    expect(online).toContain("paid OpenAI and Krisp services");
+    const raw = renderToStaticMarkup(createElement(LiveAgentControls, { ...props, mode: "raw", status }));
+    expect(raw).toContain("paid OpenAI services");
     expect(online).not.toContain('<option value="isolated">');
+
+    const playing = renderToStaticMarkup(createElement(LiveAgentControls, { ...props, status, activeCall: "demo" }));
+    expect(playing).toContain("End the demo to start a microphone call.");
+    expect(playing).toMatch(/<button[^>]+disabled=""[^>]*>.*Start call<\/button>/);
+  });
+
+  it.each(["microphone", "demo"] as const)("locks worker discovery during a %s call", (activeCall) => {
+    const status = parseLiveAgentStatus({ available: true, modeUrls: { raw: "http://127.0.0.1:7862/client/" } });
+    const props = { mode: "raw" as const, onModeChange: vi.fn(), activeCall, onActive: vi.fn(),
+      onRetry: vi.fn(), onFinished: vi.fn() };
+    const live = renderToStaticMarkup(createElement(LiveAgentControls, { ...props, status }));
+    expect(live).toMatch(/<button[^>]+disabled=""[^>]*>Refresh routes<\/button>/);
+    const offline = renderToStaticMarkup(createElement(LiveAgentControls, { ...props, status: { destinations: [] } }));
+    expect(offline).toMatch(/<button[^>]+disabled=""[^>]*>Check again<\/button>/);
   });
 
   it("renders accessible local navigation and a read-only static deep link", () => {

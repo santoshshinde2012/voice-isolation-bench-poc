@@ -41,6 +41,13 @@ def _raw(ranking: Ranking) -> ConfigSummary | None:
 def _telephony_advice(check: TelephonyCheck) -> Advice:
     raw, best = check.raw, check.best_isolated
     metric = "pseudo-WER" if check.pseudo_reference else "WER"
+    if check.ranking.best is None:
+        return Advice(
+            ADVICE_INFO,
+            "telephony",
+            "8 kHz check inconclusive",
+            "No option could be ranked on the simulated phone channel.",
+        )
     if raw is None:
         return Advice(ADVICE_INFO, "telephony", "8 kHz check incomplete", "Raw audio failed.")
     raw_wer = raw.summary.wer_pct
@@ -121,7 +128,8 @@ def build_advice(
     choice: RankedConfig | None = ranking.best
     raw = _raw(ranking)
     placement = choice.summary.placement if choice else NO_ISOLATION
-    out.append(Advice(ADVICE_INFO, "placement", "Placement", PLACEMENT_WHY[placement]))
+    if choice is not None:
+        out.append(Advice(ADVICE_INFO, "placement", "Placement", PLACEMENT_WHY[placement]))
     if telephony is not None:
         out.append(_telephony_advice(telephony))
     if choice is not None and choice.summary.option != "raw":

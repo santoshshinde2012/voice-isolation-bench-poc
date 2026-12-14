@@ -43,21 +43,21 @@ def capacity_cost_chart(d: dict[str, Any], path: Path) -> Path | None:
     if not rows:
         return None
     labels = [wrap_label(r["label"], 16) for r in rows]
-    fig, (a1, a2) = plt.subplots(1, 2, figsize=(11, 4.8))
     spc = [float(r["streams_per_core"]) for r in rows]
     xs = np.arange(len(rows))
-    a1.bar(xs, [v if math.isfinite(v) else 0 for v in spc], color="#3538CD", width=0.6)
-    for x, v in zip(xs, spc, strict=True):
-        a1.text(
-            x,
-            (v if math.isfinite(v) else 0) * 1.02 + 0.5,
-            f"{v:.0f}" if math.isfinite(v) else "n/a",
-            ha="center",
-            fontsize=9,
-        )
-    a1.set_xticks(xs)
-    a1.set_xticklabels(labels, fontsize=9)
-    a1.set_ylabel("Concurrent streams per CPU core")
+    if any(math.isfinite(v) for v in spc):
+        fig, (a1, a2) = plt.subplots(1, 2, figsize=(12, 4.8))
+        heights = [v if math.isfinite(v) else 0 for v in spc]
+        bars = a1.bar(xs, heights, color="#3538CD", width=0.6)
+        counts = [f"{v:.0f}" if math.isfinite(v) else "n/a" for v in spc]
+        a1.bar_label(bars, labels=counts, padding=4, fontsize=9)
+        a1.set_ylim(0, max(1.0, max(heights) * 1.15))
+        a1.set_xticks(xs)
+        a1.set_xticklabels(labels, fontsize=9)
+        a1.set_ylabel("Concurrent streams per CPU core")
+    else:
+        # A cloud-only benchmark has no local CPU throughput to plot.
+        fig, a2 = plt.subplots(figsize=(8, 4.8))
     volumes = [v["minutes"] for v in rows[0]["volumes"]]
     width = 0.8 / max(1, len(volumes))
     shades = ["#98A2B3", "#344054", "#101828"]
@@ -88,8 +88,9 @@ def capacity_cost_chart(d: dict[str, Any], path: Path) -> Path | None:
     a2.set_ylim(low / 4, high * 6)
     for x, r in zip(xs, rows, strict=True):
         if not any(math.isfinite(float(v["usd_per_month"])) for v in r["volumes"]):
-            a2.text(x, low / 2, "Enterprise\nquote", ha="center", va="center", fontsize=9)
+            a2.text(x, low / 2, "n/a", ha="center", va="center", fontsize=9)
     a2.set_xticks(xs)
+    a2.set_xlim(-0.5, len(rows) - 0.5)
     a2.set_xticklabels(labels, fontsize=9)
     a2.set_ylabel("Estimated USD per month (log scale)")
     fig.legend(

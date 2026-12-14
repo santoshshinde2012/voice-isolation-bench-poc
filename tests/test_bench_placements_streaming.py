@@ -15,6 +15,8 @@ from vibench.audio import AudioClip, FloatArray, Segment, save_audio
 from vibench.config import BenchConfig
 from vibench.datasets.base import Utterance
 from vibench.enhancers.raw import RawEnhancer
+from vibench.enhancers.replay import CacheOnlyEnhancer
+from vibench.factory import build_enhancers
 from vibench.pipeline import BenchmarkRunner, Components
 from vibench.transcribe.base import Transcript, Word
 
@@ -126,11 +128,30 @@ def test_order_test_reuses_cached_remote_output(tmp_path: Path) -> None:
     cfg, utts = _setup(tmp_path)
     paid = PaidRemote()
     runner, _ = _runner(cfg, utts, [paid])
-    for utt in utts:
-        runner.cache.get(paid, AudioClip(utt.key, speech_like(3.0), SR))
+    # Only the first file has saved output. A missing file cannot trigger a paid retry.
+    runner.cache.get(paid, AudioClip(utts[0].key, speech_like(3.0), SR))
     before = paid.calls
-    runner.run_order_test()
+    rows = _rows(runner.run_order_test())
+    assert [r["key"] for r in rows if r["enhancer"] == "paid"] == [utts[0].key] * 3
     assert paid.calls == before
+
+
+def test_offline_krisp_replays_saved_files_in_all_benchmark_stages(tmp_path: Path) -> None:
+    cfg, utts = _setup(tmp_path)
+    cfg.enhancers = cfg.order_test.enhancers = cfg.streaming_check.enhancers = ["krisp_api"]
+    env = {"VIBENCH_KRISP_OFFLINE": "1", "KRISP_API_KEY": "unused"}
+    (replay,) = build_enhancers(cfg, env)
+    assert isinstance(replay, CacheOnlyEnhancer)
+    runner, _ = _runner(cfg, utts, [replay])
+    save_audio(replay.path(utts[0].key), speech_like(3.0), SR)
+    save_audio(replay.path("near_silence/digital_silence"), np.zeros(10 * SR, np.float32), SR)
+
+    assert [r["key"] for r in _rows(runner.run_main())] == [utts[0].key]
+    order = [r for r in _rows(runner.run_order_test()) if r["enhancer"] == "krisp_api"]
+    assert [r["key"] for r in order] == [utts[0].key] * 3
+    (stream,) = _rows(runner.run_streaming_check())
+    assert stream["key"] == utts[0].key and stream["mode"] == "native_stream"
+    assert [r["input"] for r in _rows(runner.run_near_silence())] == ["digital_silence"] * 2
 
 
 def test_streaming_check_modes_and_no_remote_spend(tmp_path: Path) -> None:

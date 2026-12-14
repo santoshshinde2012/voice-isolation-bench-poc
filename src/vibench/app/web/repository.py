@@ -2,19 +2,23 @@
 
 from __future__ import annotations
 
+import csv
 import json
+import logging
 import re
+from collections.abc import Callable
 from pathlib import Path
 from typing import Protocol
 from unicodedata import category
 from urllib.parse import quote
 
-from vibench.app.web.errors import RunNotFoundError
+from vibench.app.web.errors import RunNotFoundError, UnreadableRunError
 from vibench.app.web.models import RunDocument, RunSummary, summary_from_document
 from vibench.app.web.presenter import present_run
 from vibench.datasets.user_folder import InputError
-from vibench.picker.service import PickerService
+from vibench.picker.service import PickerService, SavedRun
 
+log = logging.getLogger(__name__)
 _TOKEN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$")
 
 
@@ -66,6 +70,19 @@ def _inside(path: Path, root: Path) -> Path:
     return resolved
 
 
+def _summaries(ids: list[str], get: Callable[[str], RunDocument]) -> list[RunSummary]:
+    """A missing or partially written run must not hide the rest of the library."""
+    summaries: list[RunSummary] = []
+    for run_id in ids:
+        try:
+            summaries.append(summary_from_document(get(run_id)))
+        except RunNotFoundError:
+            continue
+        except UnreadableRunError:
+            log.warning("Skipping unreadable run %r", run_id)
+    return summaries
+
+
 class SavedRunStore:
     """Adapter from :class:`PickerService` saved runs to :class:`RunDocument`."""
 
@@ -73,42 +90,39 @@ class SavedRunStore:
         self._service = service
 
     def list_summaries(self) -> list[RunSummary]:
-        summaries: list[RunSummary] = []
-        for run_id in self._service.list_runs():
-            try:
-                summaries.append(summary_from_document(self.get(run_id)))
-            except RunNotFoundError:
-                continue
-        return summaries
+        return _summaries(self._service.list_runs(), self.get)
+
+    def _load(self, run_id: str) -> SavedRun:
+        _token(run_id)
+        try:
+            saved = self._service.load(run_id)
+        except InputError as exc:
+            raise RunNotFoundError(run_id) from exc
+        except (OSError, UnicodeError, json.JSONDecodeError, csv.Error) as exc:
+            raise UnreadableRunError(run_id) from exc
+        if not isinstance(saved.meta, dict) or saved.meta.get("run_id") != run_id:
+            raise UnreadableRunError(run_id)
+        return saved
 
     def get(self, run_id: str) -> RunDocument:
-        _token(run_id)
+        saved = self._load(run_id)
         try:
-            saved = self._service.load(run_id)
-        except InputError as exc:
-            raise RunNotFoundError(run_id) from exc
-        return present_run(saved, ApiLinks(run_id))
+            return present_run(saved, ApiLinks(run_id))
+        except (KeyError, ValueError, TypeError) as exc:
+            raise UnreadableRunError(run_id) from exc
 
     def audio_path(self, run_id: str, stem: str, option: str) -> Path:
-        _token(run_id)
         _audio_stem(stem)
         _token(option)
-        try:
-            saved = self._service.load(run_id)
-        except InputError as exc:
-            raise RunNotFoundError(run_id) from exc
+        saved = self._load(run_id)
         path = saved.audio_for(stem).get(option)
         if path is None or not path.is_file():
             raise RunNotFoundError(option)
         return _inside(path, saved.folder)
 
     def download_path(self, run_id: str, name: str) -> Path:
-        _token(run_id)
         _token(name)
-        try:
-            saved = self._service.load(run_id)
-        except InputError as exc:
-            raise RunNotFoundError(run_id) from exc
+        saved = self._load(run_id)
         match = next((path for path in saved.downloads() if path.name == name), None)
         if match is None or not match.is_file():
             raise RunNotFoundError(name)
@@ -125,7 +139,11 @@ class StaticDemoStore:
         index = self._root / "index.json"
         if not index.is_file():
             return []
-        payload = json.loads(index.read_text(encoding="utf-8"))
+        try:
+            payload = json.loads(index.read_text(encoding="utf-8"))
+        except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+            log.warning("Cannot read demo index (%s)", type(exc).__name__)
+            return []
         ids = payload.get("ids") if isinstance(payload, dict) else None
         if not isinstance(ids, list):
             return []
@@ -137,14 +155,27 @@ class StaticDemoStore:
         path = _inside(self._root / "runs" / f"{run_id}.json", self._root)
         if not path.is_file():
             raise RunNotFoundError(run_id)
-        return RunDocument.model_validate(json.loads(path.read_text(encoding="utf-8")))
+        try:
+            return RunDocument.model_validate_json(path.read_bytes())
+        except (OSError, ValueError) as exc:
+            raise UnreadableRunError(run_id) from exc
 
     def list_summaries(self) -> list[RunSummary]:
-        return [summary_from_document(self._document(run_id)) for run_id in self._ids()]
+        return _summaries(self._ids(), self._document)
 
     def get(self, run_id: str) -> RunDocument:
         _token(run_id)
-        return self._document(run_id)
+        # The standalone bundle uses /demo paths. The API can serve the same assets
+        # from the source fixture even before Vite has built web/dist.
+        document = self._document(run_id)
+        links = ApiLinks(run_id)
+        for recording in document.listen:
+            for player in recording.players:
+                if player.url:
+                    player.url = links.audio(recording.stem, player.option)
+        for item in document.downloads:
+            item.url = links.download(item.name)
+        return document
 
     def audio_path(self, run_id: str, stem: str, option: str) -> Path:
         _token(run_id)

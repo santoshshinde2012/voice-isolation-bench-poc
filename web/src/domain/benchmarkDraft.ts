@@ -25,6 +25,9 @@ export function validateRecordings(files: readonly Pick<File, "name" | "size">[]
   if (files.some((file) => !isRecording(file) && !SIDECAR.test(file.name))) {
     return "Use WAV, FLAC, OGG, or MP3 for audio and TXT or JSON for supplemental files.";
   }
+  if (files.some((file) => isRecording(file) && !file.size)) {
+    return "An audio file is empty. Remove it or choose a recording with audio.";
+  }
   const names = files.map((file) => file.name.normalize("NFC").toLowerCase());
   if (new Set(names).size !== names.length) {
     return "Two files have the same name. Remove or rename one before running.";

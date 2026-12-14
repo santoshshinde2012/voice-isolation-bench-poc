@@ -34,10 +34,13 @@ dependencies = [
   "speechmos==0.0.1.1",
   "whisper-normalizer==1.0.1",
   "websockets==17.4",
+  "starlette==1.10.0",
+  "uvicorn==0.56.0",
+  "python-multipart==0.0.34",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest==9.1.1", "ruff==0.17.7", "mypy==2.4.1", "types-PyYAML==6.0.12.20261206", "types-requests==2.33.0.20261030", "pandas-stubs==3.1.0.261029"]
+dev = ["pytest==9.1.1", "httpx==0.29.0", "ruff==0.17.7", "mypy==2.4.1", "types-PyYAML==6.0.12.20261206", "types-requests==2.33.0.20261030", "pandas-stubs==3.1.0.261029"]
 
 [project.scripts]
 vibench = "vibench.cli:main"

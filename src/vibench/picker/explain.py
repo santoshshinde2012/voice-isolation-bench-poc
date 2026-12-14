@@ -7,6 +7,7 @@ from collections.abc import Sequence
 
 from vibench.picker.models import (
     NO_ISOLATION,
+    NO_METRICS,
     PLACEMENT_LABELS,
     PLACEMENT_SHORT,
     Advice,
@@ -126,7 +127,11 @@ def explain(
     phrase = _scenario_phrase(scenario, inputs)
     if choice is None:
         headline = "No option could be ranked."
-        if ranking.budget_ms is not None:
+        if any(r.excluded_reason == NO_METRICS for r in ranking.ranked):
+            headline += f" {NO_METRICS}"
+        elif ranking.budget_ms is not None and any(
+            "over the latency budget" in (r.excluded_reason or "") for r in ranking.ranked
+        ):
             headline += f" Nothing fits the {ranking.budget_ms:.0f} ms budget; try a larger one."
         reasons: list[str] = []
     else:

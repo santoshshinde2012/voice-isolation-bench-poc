@@ -30,6 +30,14 @@
 }
 
 .listen-header p { margin-top: .15rem; }
+.listen-header > div { min-width: 0; }
+.listen-sync, .listen-sample-note, .listen-placement { font-size: .83rem; color: var(--bench-muted); }
+.listen-placement { margin-top: .16rem; font-weight: 500; }
+.listen-sample-note { background: var(--bench-accent-soft); color: #464073; padding: .7rem .9rem; border-radius: .7rem; }
+.listen-sync { display: inline-flex; align-items: center; gap: .55rem; cursor: pointer; min-height: 40px; margin-block: -.4rem; justify-self: start; }
+.listen-sync input { width: 1rem; height: 1rem; flex: none; accent-color: var(--bench-accent); }
+.listen-player-stack .listen-grid { align-items: stretch; }
+.listen-player-heading { overflow-wrap: anywhere; }
 
 .listen-header .bench-field {
   flex: 0 1 17rem;

@@ -26,3 +26,7 @@ web/dist/
 # Vite and Vitest cache
 web/.vite/
 .env
+
+# Local browser test artifacts
+web/test-results/
+web/playwright-report/

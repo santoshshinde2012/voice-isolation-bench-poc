@@ -1,0 +1,140 @@
+.feature-panel {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding: clamp(1.25rem, 2.5vw, 2rem);
+  border: 1px solid #dcdafa;
+  border-radius: var(--bench-radius);
+  background: radial-gradient(ellipse at 97% 100%, #c7e5ff 0%, transparent 40%),
+    linear-gradient(112deg, #f3f2ff 0%, #eeecff 44%, #e5ddff 80%, #dedfff);
+}
+
+.signal-ribbon {
+  position: absolute;
+  z-index: -1;
+  right: 0;
+  top: 0;
+  width: 66%;
+  height: 100%;
+  pointer-events: none;
+  mask-image: linear-gradient(90deg, transparent, black 23%);
+}
+
+.feature-copy { width: fit-content; max-width: 52%; }
+.feature-label, .recommendation-label {
+  display: flex;
+  align-items: center;
+  gap: .45rem;
+  font-size: .7rem;
+  letter-spacing: .085em;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: var(--bench-accent-hover);
+}
+
+.feature-copy h3 {
+  margin-block: .75rem .4rem;
+  font-size: clamp(1.45rem, 2.2vw, 1.85rem);
+  font-weight: 650;
+  letter-spacing: -.04em;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.feature-meta { display: flex; flex-wrap: wrap; color: #50546f; font-size: .855rem; }
+.feature-meta > * { display: inline-flex; align-items: center; }
+.feature-meta > * + *::before {
+  content: "";
+  width: 3px;
+  height: 3px;
+  background: #8889a8;
+  border-radius: 50%;
+  margin: 0 .66rem;
+}
+.feature-actions { display: flex; gap: .65rem; margin-top: 1.4rem; flex-wrap: wrap; }
+.feature-actions .bench-button { font-size: .83rem; border-color: #dcdaf0; min-height: 40px; }
+.feature-actions .feature-primary { color: white; border-color: #24233f; background: #24233f; }
+.feature-actions .feature-primary:hover { background: #373662; border-color: #373662; }
+
+@media (max-width: 1020px) {
+  .feature-copy { max-width: 74%; }
+  .signal-ribbon { width: 58%; mask-image: linear-gradient(90deg, transparent, black 45%); }
+}
+@media (max-width: 670px) {
+  .feature-copy { max-width: 100%; }
+  .signal-ribbon { top: -12%; right: -7%; width: 55%; height: 47%; opacity: .55; mask-image: linear-gradient(90deg, transparent 10%, black 77%); }
+  .feature-meta { font-size: .78rem; }
+  .feature-meta > * + *::before { margin: 0 .4rem; }
+  .feature-actions { gap: .5rem; margin-top: 1.15rem; }
+  .feature-actions .bench-button { padding-inline: .69rem; font-size: .8rem; gap: .36rem; }
+}
+@media (max-width: 370px) {
+  .feature-panel { padding: 1rem; }
+  .feature-meta time { display: none; }
+  .feature-actions .bench-button { flex: auto; padding-inline: .45rem; font-size: .76rem; }
+  .feature-actions .feature-primary svg { display: none; }
+}
+
+.recommendation {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+}
+.recommendation .signal-ribbon { width: 48%; opacity: .47; }
+.recommendation-content { max-width: 64%; min-width: 0; }
+.recommendation h3 {
+  margin-top: .65rem;
+  font-size: clamp(1.4rem, 2.35vw, 1.95rem);
+  font-weight: 650;
+  letter-spacing: -.04em;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+.recommendation-placement { margin-top: .55rem; font-weight: 600; }
+.recommendation-copy {
+  max-width: 56ch;
+  margin-top: .25rem;
+  color: #50546f;
+  font-size: .9rem;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.recommendation .feature-actions { margin-top: 1.15rem; }
+.recommendation-score {
+  position: relative;
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: center;
+  justify-content: center;
+  width: clamp(8rem, 11vw, 9rem);
+  flex-shrink: 0;
+  margin-right: 8%;
+  border-radius: 50%;
+  aspect-ratio: 1;
+  background: white;
+  box-shadow: 0 3px 26px #5d4ca726;
+}
+.recommendation-score svg { position: absolute; inset: .45rem; }
+.recommendation-score dt { color: var(--bench-muted); font-size: .75rem; font-weight: 500; }
+.recommendation-score dd { font-size: 1.9rem; line-height: 1.3; font-weight: 650; letter-spacing: -.045em; }
+@media (max-width: 920px) {
+  .recommendation-score { margin-right: 2%; }
+}
+@media (max-width: 670px) {
+  .recommendation { flex-direction: column; align-items: start; }
+  .recommendation .signal-ribbon { height: 45%; width: 52%; }
+  .recommendation-content { max-width: 100%; }
+  .recommendation-score {
+    flex-direction: row;
+    gap: .5rem;
+    aspect-ratio: auto;
+    width: auto;
+    margin-right: 0;
+    padding: .3rem .6rem;
+    border-radius: .45rem;
+    box-shadow: none;
+  }
+  .recommendation-score dd { font-size: .95rem; letter-spacing: 0; }
+  .recommendation-score svg { display: none; }
+}
