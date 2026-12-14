@@ -12,6 +12,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import pandas as pd
 from matplotlib import font_manager
+from matplotlib.axes import Axes
 from matplotlib.lines import Line2D
 
 from vibench.config import DownloadConfig
@@ -63,6 +64,21 @@ def setup_style(font_dir: Path, dl: DownloadConfig) -> None:
     )
 
 
+def _unavailable_panel(ax: Axes, metric: str) -> None:
+    """Keep missing measurements visually distinct from measured zeroes."""
+    ax.set_axis_off()
+    ax.text(
+        0.5,
+        0.5,
+        f"{metric}\nNo eligible measurements",
+        transform=ax.transAxes,
+        ha="center",
+        va="center",
+        color="#475467",
+        linespacing=1.6,
+    )
+
+
 def grouped_bars(
     df: pd.DataFrame,
     group_col: str,
@@ -76,6 +92,9 @@ def grouped_bars(
     series = [s for s in PALETTE if s in set(df[series_col])]
     width = 0.8 / max(1, len(series))
     fig, ax = plt.subplots(figsize=(9, 4.8))
+    if df[value_col].dropna().empty:
+        _unavailable_panel(ax, ylabel)
+        return _save(fig, path)
     for i, s in enumerate(series):
         sub = df[df[series_col] == s].set_index(group_col)
         vals = [float(sub[value_col].get(g, float("nan"))) for g in groups]
@@ -150,6 +169,10 @@ def placement_tradeoff(
     Color = enhancer, marker = placement; lower left is better."""
     fig, axes = plt.subplots(1, len(panels), figsize=(5.2 * len(panels), 4.6), squeeze=False)
     for ax, (title, df) in zip(axes[0], panels, strict=True):
+        ax.set_title(title, fontsize=11, color="#475467")
+        if df.dropna(subset=[x_col, y_col]).empty:
+            _unavailable_panel(ax, "False barge-ins and word error rate")
+            continue
         for _, row in df.iterrows():
             enh, order = str(row["enhancer"]), str(row["order"])
             ax.scatter(
@@ -162,7 +185,6 @@ def placement_tradeoff(
                 linewidths=0.6,
                 zorder=3,
             )
-        ax.set_title(title, fontsize=11, color="#475467")
         ax.set_xlabel("False barge-ins per minute")
         ax.set_ylabel("WER (%)")
     enh_handles = [
@@ -216,6 +238,9 @@ def mode_bars(
     width = 0.8 / max(1, len(modes))
     fig, axes = plt.subplots(1, len(panels), figsize=(6.2 * len(panels), 4.6), squeeze=False)
     for ax, (col, ylabel) in zip(axes[0], panels, strict=True):
+        if df[col].dropna().empty:
+            _unavailable_panel(ax, ylabel)
+            continue
         for i, m in enumerate(modes):
             sub = df[df["mode"] == m].set_index("enhancer")
             vals = [float(sub[col].get(e, float("nan"))) for e in enhancers]
@@ -224,10 +249,18 @@ def mode_bars(
         ax.set_xticks(range(len(enhancers)))
         ax.set_xticklabels([wrap_label(LABELS.get(e, e), 14) for e in enhancers], fontsize=9)
         ax.set_ylabel(ylabel)
-    handles, labels = axes[0][0].get_legend_handles_labels()
-    fig.legend(
-        handles, labels, loc="lower center", ncol=min(len(modes), 3), frameon=False, fontsize=9
-    )
+    for ax in axes[0]:
+        handles, labels = ax.get_legend_handles_labels()
+        if handles:
+            fig.legend(
+                handles,
+                labels,
+                loc="lower center",
+                ncol=min(len(modes), 3),
+                frameon=False,
+                fontsize=9,
+            )
+            break
     fig.tight_layout(rect=(0, 0.1, 1, 1))
     path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(path, dpi=180)

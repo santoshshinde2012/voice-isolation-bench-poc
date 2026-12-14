@@ -5,6 +5,7 @@ CONFIG  ?= configs/default.yaml
 PORT    ?= 7861
 MODE    ?= raw
 LIVE_PY ?= .cache/live-agent/bin/python
+DOCS_PORT ?= 8010
 INPUT   ?= data/picker_demo/mixed
 BUDGET  ?= 100
 SCENARIO ?= any
@@ -14,6 +15,7 @@ TORCH_INDEX ?= $(if $(filter Linux,$(shell uname -s)),--index-strategy unsafe-be
 CAFFEINATE := $(shell command -v caffeinate >/dev/null 2>&1 && echo caffeinate -i)
 
 .DEFAULT_GOAL := help
+.PHONY: docs docs-serve
 .PHONY: help setup lint format typecheck test test-e2e check data bench enterprise report all web-build app live-agent-setup live-agent phone pick clean
 
 help:           ## list targets
@@ -42,7 +44,13 @@ test:           ## unit and integration tests (synthetic fixtures, no network)
 test-e2e:       ## also run the real Whisper and Silero models on local data
 	VIBENCH_E2E=1 $(PY) -m pytest -q
 
-check: lint typecheck test   ## everything a change must pass
+check: lint typecheck test   ## Python lint, format, type checks and tests
+
+docs:           ## validate Markdown and build the searchable site in .cache/docs
+	$(UV) run --script tools/docs.py
+
+docs-serve: docs ## preview documentation on loopback (DOCS_PORT=8010)
+	$(UV) run --no-project --python 3.11 python -m http.server $(DOCS_PORT) --bind 127.0.0.1 --directory .cache/docs
 
 data:           ## download and build datasets (resumable)
 	$(PY) -m vibench prepare --config $(CONFIG)
@@ -69,7 +77,7 @@ live-agent-setup: ## install the optional live Pipecat runtime in an isolated en
 	$(UV) pip install --python $(LIVE_PY) -r examples/live_agent/requirements.txt
 
 live-agent:     ## run a local WebRTC agent (MODE=raw, isolated, or split)
-	@agent_port=$$(PYTHONPATH=src $(LIVE_PY) -c 'import sys; from vibench.live_agent import AGENT_PORTS; port = AGENT_PORTS.get(sys.argv[1]); sys.exit("MODE must be raw, isolated, or split.") if port is None else print(port)' "$(MODE)") && \
+	@agent_port=$$(PYTHONPATH=src $(LIVE_PY) -m vibench.live_agent "$(MODE)") && \
 	VIBENCH_AGENT_MODE="$(MODE)" PYTHONPATH=src $(LIVE_PY) -m examples.live_agent.bot \
 		--transport webrtc --host 127.0.0.1 --port "$$agent_port" \
 		--allowed-origins "http://127.0.0.1:$$agent_port"

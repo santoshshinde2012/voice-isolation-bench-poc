@@ -1,0 +1,56 @@
+[project]
+site_name = "Voice Isolation Bench"
+site_description = "Compare speech detection, transcription and latency on recordings and live calls."
+repo_url = "https://github.com/santoshshinde2012/voice-isolation-bench-poc"
+repo_name = "GitHub"
+use_directory_urls = false
+extra_css = ["assets/docs.css"]
+nav = [
+  { "Getting started" = "index.md" },
+  { "Configuration and costs" = "configuration.md" },
+  { "Evaluate recordings" = [
+    { "Voice isolation picker" = "picker.md" },
+    { "Benchmark methods" = "benchmark-reference.md" },
+    { "Results and limits" = "results.md" },
+  ] },
+  { "Try a call" = [
+    { "Browser voice agent" = "live-agent.md" },
+    { "Inbound phone agent" = "phone-agent.md" },
+  ] },
+  { "Development" = [
+    { "Architecture and SOLID" = "architecture-review.md" },
+    { "Provider integration" = "commercial-apis.md" },
+    { "Verification" = "verification.md" },
+  ] },
+  { "Data and licenses" = "data-licenses.md" },
+]
+
+[project.theme]
+language = "en"
+logo = "assets/mark.svg"
+favicon = "assets/mark.svg"
+font = false
+features = [
+  "content.code.copy",
+  "navigation.footer",
+  "navigation.sections",
+  "navigation.top",
+  "search.highlight",
+]
+
+[[project.theme.palette]]
+scheme = "default"
+toggle.icon = "lucide/moon"
+toggle.name = "Switch to dark mode"
+
+[[project.theme.palette]]
+scheme = "slate"
+toggle.icon = "lucide/sun"
+toggle.name = "Switch to light mode"
+
+[project.markdown_extensions]
+tables = {}
+sane_lists = {}
+toc = { permalink = true }
+"pymdownx.highlight" = { anchor_linenums = false, pygments_lang_class = true }
+"pymdownx.superfences" = {}

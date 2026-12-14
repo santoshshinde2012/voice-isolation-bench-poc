@@ -36,6 +36,30 @@ class CallReader(Protocol):
     def get(self, call_id: str) -> CallDetail | None: ...
 
 
+class NoteStore(Protocol):
+    """A notes generator claims one finished call and publishes its result."""
+
+    def end(self, call_id: str, failure_message: str | None = None) -> bool: ...
+
+    def get(self, call_id: str) -> CallDetail | None: ...
+
+    def complete(self, call_id: str, summary: CallSummary) -> None: ...
+
+    def fail_summary(self, call_id: str) -> None: ...
+
+
+class CallRecorder(NoteStore, Protocol):
+    """Conversation writers do not need access to the call history."""
+
+    def initialize(self) -> None: ...
+
+    def begin(self, call_id: str) -> bool: ...
+
+    def append(self, call_id: str, turn: Utterance) -> None: ...
+
+    def interrupt(self, call_id: str, message: str) -> None: ...
+
+
 def call_database_path() -> Path:
     value = os.environ.get("VIBENCH_CALLS_DB")
     if value:
@@ -84,6 +108,15 @@ class SQLiteCallStore:
                 SELECT id, ?, ?, ? FROM calls WHERE id = ? AND status = 'in_progress'
                 """,
                 (turn.speaker, turn.text, turn.timestamp.isoformat(), call_id),
+            )
+
+    def interrupt(self, call_id: str, message: str) -> None:
+        """Close an abandoned conversation, preserving all turns and any finished notes."""
+        with self._connect() as db:
+            db.execute(
+                "UPDATE calls SET ended_at = ?, status = 'failed', failure_message = ? "
+                "WHERE id = ? AND status = 'in_progress'",
+                (_timestamp(), message, call_id),
             )
 
     def end(self, call_id: str, failure_message: str | None = None) -> bool:

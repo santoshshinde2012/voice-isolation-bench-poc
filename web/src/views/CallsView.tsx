@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useState, type MouseEvent, type ReactNode } from "react";
+import { useCallback, type MouseEvent } from "react";
 import { WorkspaceIcon } from "../components/WorkspaceIcon";
 import { CallsApiError, callNotesHref, readCall, readCalls, type CallDetail, type CallIndexEntry, type CallStatus } from "../data/callsApi";
 import { workspaceHref } from "../domain/workspaceRoute";
+import { useCallLoad, type CallLoadState } from "../hooks/useCallLoad";
+import { CallNotes, CallTimestamp, CallTranscript } from "../widgets/CallRecord";
 import "./calls-view.css";
 
 const STATUS: Record<CallStatus, string> = {
@@ -12,69 +14,14 @@ const STATUS: Record<CallStatus, string> = {
   no_transcript: "No speech captured",
 };
 
-const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
-const timeFormat = new Intl.DateTimeFormat(undefined, { timeStyle: "medium" });
-const REFRESH_DELAY_MS = 4000;
+const watchForNewCalls = () => true;
 
 function isPending(call: CallIndexEntry | CallDetail) {
   return call.status === "in_progress" || call.status === "summarizing";
 }
 
-function displayDate(value: string, formatter: Intl.DateTimeFormat): string {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : formatter.format(date);
-}
-
 function CallStatusBadge({ status, announce = false }: { status: CallStatus; announce?: boolean }) {
   return <span className="call-status" data-status={status} aria-live={announce ? "polite" : undefined}>{STATUS[status]}</span>;
-}
-
-interface CallLoadState<T> {
-  value: T | null;
-  error: unknown;
-  loading: boolean;
-  refresh: () => void;
-}
-
-function useCallLoad<T>(reader: (signal: AbortSignal) => Promise<T>, shouldRefresh?: (value: T) => boolean): CallLoadState<T> {
-  const [value, setValue] = useState<T | null>(null);
-  const [error, setError] = useState<unknown>(null);
-  const [loading, setLoading] = useState(true);
-  const [revision, setRevision] = useState(0);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    let nextRead: ReturnType<typeof setTimeout> | undefined;
-
-    async function load() {
-      try {
-        const nextValue = await reader(controller.signal);
-        if (controller.signal.aborted) return;
-        setValue(nextValue);
-        setLoading(false);
-        if (!shouldRefresh || shouldRefresh(nextValue)) nextRead = setTimeout(() => void load(), REFRESH_DELAY_MS);
-      } catch (failure) {
-        if (controller.signal.aborted) return;
-        setError(failure);
-        setLoading(false);
-      }
-    }
-
-    void load();
-    return () => {
-      clearTimeout(nextRead);
-      controller.abort();
-    };
-  }, [reader, revision, shouldRefresh]);
-
-  return {
-    value, error, loading,
-    refresh() {
-      setError(null);
-      setLoading(true);
-      setRevision((previous) => previous + 1);
-    },
-  };
 }
 
 function RefreshButton({ loading, onRefresh }: { loading: boolean; onRefresh: () => void }) {
@@ -104,7 +51,7 @@ export function CallHistory({ load, onOpen, onStartLiveTest }: {
                 <span className="call-list-icon"><WorkspaceIcon name="phone" size={19} /></span>
                 <div className="call-list-content">
                   {call.summary && <p>{call.summary}</p>}
-                  <time dateTime={call.startedAt}>{displayDate(call.startedAt, dateFormat)}</time>
+                  <CallTimestamp value={call.startedAt} />
                 </div>
                 <CallStatusBadge status={call.status} />
                 <span className="call-list-arrow"><WorkspaceIcon name="arrow" size={16} /></span>
@@ -116,7 +63,7 @@ export function CallHistory({ load, onOpen, onStartLiveTest }: {
         <section className="bench-panel calls-empty">
           <span className="call-list-icon"><WorkspaceIcon name="phone" size={23} /></span>
           <h4>No calls yet</h4>
-          <p>Calls you make in the browser or to your configured phone number appear here.</p>
+          <p>Demo calls, microphone calls and incoming phone calls appear here.</p>
           <a className="bench-button bench-primary" href={workspaceHref({ screen: "live-test" })}
             onClick={onStartLiveTest ? (event) => follow(event, onStartLiveTest) : undefined}>
             Start a live test <WorkspaceIcon name="arrow" size={16} />
@@ -124,70 +71,6 @@ export function CallHistory({ load, onOpen, onStartLiveTest }: {
         </section>
       ))}
     </section>
-  );
-}
-
-function Transcript({ call }: { call: CallDetail }) {
-  const [initiallyOpen] = useState(() => !call.summary);
-  return (
-    <details className="bench-panel call-transcript" open={initiallyOpen}>
-      <summary>Transcript</summary>
-      {!call.transcript.length ? (
-        <p className="text-body">{call.status === "in_progress" ? "Waiting for speech…" : "No transcript available."}</p>
-      ) : (
-        <ol>
-          {call.transcript.map((utterance, index) => (
-            <li key={index} data-speaker={utterance.speaker}>
-              <div className="call-speaker">
-                <strong>{utterance.speaker === "caller" ? "Caller" : "Assistant"}</strong>
-                <time dateTime={utterance.timestamp}>{displayDate(utterance.timestamp, timeFormat)}</time>
-              </div>
-              <p>{utterance.text}</p>
-            </li>
-          ))}
-        </ol>
-      )}
-    </details>
-  );
-}
-
-function NoteSection({ title, className, children }: { title: string; className?: string; children: ReactNode }) {
-  return (
-    <section className={`bench-panel call-note-section${className ? ` ${className}` : ""}`}>
-      <h3>{title}</h3>
-      {children}
-    </section>
-  );
-}
-
-function Notes({ summary }: { summary: NonNullable<CallDetail["summary"]> }) {
-  return (
-    <div className="calls-stack">
-      <NoteSection title="Summary" className="call-overview"><p>{summary.overview}</p></NoteSection>
-      <div className="call-note-grid">
-        <NoteSection title="Notes">
-          {summary.notes.length ? <ul>{summary.notes.map((note, index) => <li key={index}>{note}</li>)}</ul> : <p>No notes captured.</p>}
-        </NoteSection>
-        <NoteSection title="Action items">
-          {summary.actions.length ? (
-            <ul className="call-action-list">
-              {summary.actions.map((action, index) => (
-                <li key={index}>
-                  <p>{action.task}</p>
-                  {(action.owner || action.dueDate) && (
-                    <small>
-                      {action.owner && <>Owner {action.owner}</>}
-                      {action.owner && action.dueDate && " · "}
-                      {action.dueDate && <>Due {action.dueDate}</>}
-                    </small>
-                  )}
-                </li>
-              ))}
-            </ul>
-          ) : <p>No action items captured.</p>}
-        </NoteSection>
-      </div>
-    </div>
   );
 }
 
@@ -200,7 +83,7 @@ export function CallDetails({ load }: { load: CallLoadState<CallDetail> }) {
         <div className="call-meta">
           {call && (
             <>
-              <time dateTime={call.startedAt}>{displayDate(call.startedAt, dateFormat)}</time>
+              <CallTimestamp value={call.startedAt} />
               <CallStatusBadge status={call.status} announce />
             </>
           )}
@@ -226,8 +109,8 @@ export function CallDetails({ load }: { load: CallLoadState<CallDetail> }) {
           {(call.failureMessage || call.status === "failed") && (
             <p className="workspace-message workspace-error" role="status">{call.failureMessage || "Call notes could not be generated."}</p>
           )}
-          {call.summary && <Notes summary={call.summary} />}
-          <Transcript call={call} />
+          {call.summary && <CallNotes summary={call.summary} />}
+          <CallTranscript call={call} />
         </>
       )}
     </div>
@@ -235,11 +118,11 @@ export function CallDetails({ load }: { load: CallLoadState<CallDetail> }) {
 }
 
 function CallList({ onOpen, onStartLiveTest }: { onOpen: (id: string) => void; onStartLiveTest?: () => void }) {
-  const load = useCallLoad(readCalls);
+  const load = useCallLoad(readCalls, watchForNewCalls);
   return <CallHistory load={load} onOpen={onOpen} onStartLiveTest={onStartLiveTest} />;
 }
 
-function CallRecord({ id }: { id: string }) {
+function CallRecordLoader({ id }: { id: string }) {
   const reader = useCallback((signal: AbortSignal) => readCall(id, signal), [id]);
   const load = useCallLoad(reader, isPending);
   return <CallDetails load={load} />;
@@ -260,5 +143,5 @@ export function CallsView({ isStatic, callId, onOpen, onStartLiveTest }: {
   if (isStatic) {
     return <p className="bench-panel">Call history is available in the local workspace.</p>;
   }
-  return callId ? <CallRecord key={callId} id={callId} /> : <CallList onOpen={onOpen} onStartLiveTest={onStartLiveTest} />;
+  return callId ? <CallRecordLoader key={callId} id={callId} /> : <CallList onOpen={onOpen} onStartLiveTest={onStartLiveTest} />;
 }

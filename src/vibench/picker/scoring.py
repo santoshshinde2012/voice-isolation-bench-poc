@@ -13,6 +13,7 @@ import statistics
 from collections.abc import Iterable, Mapping, Sequence
 
 from vibench.picker.models import (
+    NO_METRICS,
     STATUS_OK,
     ConfigSummary,
     FileMeasurement,
@@ -166,6 +167,11 @@ def rank(
         else:
             dropped[metric] = "not measured for every option (needs labels, a reference or timing)"
 
+    if not used:
+        # An empty sum of penalties is not evidence of a perfect score.
+        excluded.update({s.config_id: NO_METRICS for s in eligible})
+        eligible = []
+
     total_w = sum(used.values())
     scored: list[RankedConfig] = []
     for s in eligible:
@@ -175,7 +181,7 @@ def rank(
             lo, hi = min(values), max(values)
             value = getattr(s, METRIC_FIELDS[metric])
             norm = (value - lo) / (hi - lo) if hi > lo else 0.0
-            penalties[metric] = weight * norm / total_w if total_w else 0.0
+            penalties[metric] = weight * norm / total_w
         score = 1.0 - sum(penalties.values())
         scored.append(RankedConfig(s, None, score, penalties))
     scored.sort(

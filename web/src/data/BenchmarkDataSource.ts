@@ -12,6 +12,12 @@ export interface BenchmarkRunner {
   runPreset(name: string, krisp?: KrispMode): Promise<RunDocument>;
 }
 
-export interface BenchmarkDataSource extends BenchmarkReader, BenchmarkRunner {
-  readonly mode: "live" | "static";
+export interface SavedBenchmarks extends BenchmarkReader {
+  readonly mode: "static";
 }
+
+export interface LocalBenchmarks extends BenchmarkReader, BenchmarkRunner {
+  readonly mode: "live";
+}
+
+export type BenchmarkDataSource = SavedBenchmarks | LocalBenchmarks;

@@ -18,6 +18,8 @@ class CacheOnlyEnhancer:
 
     #: Not general: it can only return audio that was produced earlier for the same key.
     general = False
+    #: Preserve the remote service's native-stream treatment without enabling prefill.
+    concurrency = 1
 
     def __init__(self, name: str, cache_root: Path) -> None:
         self.name = name

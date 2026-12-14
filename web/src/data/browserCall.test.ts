@@ -61,6 +61,18 @@ describe("browser session signaling", () => {
     expect(sdk.disconnect).toHaveBeenCalledOnce();
   });
 
+  it("releases a microphone granted after the user cancels the permission prompt", async () => {
+    const controller = new AbortController();
+    sdk.init.mockImplementationOnce(async () => { controller.abort(); });
+    sdk.tracks.mockReturnValue({ local: { audio: { stop: sdk.stop } } });
+    const request = vi.fn();
+    vi.stubGlobal("fetch", request);
+    await expect(openBrowserCall("raw", {}, controller.signal)).rejects.toThrow();
+    expect(request).not.toHaveBeenCalled();
+    expect(sdk.stop).toHaveBeenCalledOnce();
+    expect(sdk.disconnect).toHaveBeenCalledOnce();
+  });
+
   it("cancels a call that has not received bot-ready and releases the microphone", async () => {
     sdk.tracks.mockReturnValue({ local: { audio: { stop: sdk.stop } } });
     const controller = new AbortController();

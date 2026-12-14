@@ -115,28 +115,30 @@ def section_krisp(ctx: ReportContext) -> list[str]:
         )
         by = agg.bystander_rate(krisp, ["enhancer", "condition"])
         by.to_csv(summary_dir / "krisp_bystander_words.csv", index=False)
-        charts.grouped_bars(
-            by,
-            "condition",
-            "enhancer",
-            "words_per_min",
-            "Words written per minute of bystander-only audio",
-            chart_dir / "krisp_bystander_words.png",
-            SCENARIO_LABELS,
-        )
+        if not by.empty:
+            charts.grouped_bars(
+                by,
+                "condition",
+                "enhancer",
+                "words_per_min",
+                "Words written per minute of bystander-only audio",
+                chart_dir / "krisp_bystander_words.png",
+                SCENARIO_LABELS,
+            )
         dn = agg.mean_of(
             krisp, ["enhancer", "condition"], ["dnsmos_sig", "dnsmos_bak", "dnsmos_ovrl"]
         )
         dn.to_csv(summary_dir / "krisp_dnsmos.csv", index=False)
-        charts.grouped_bars(
-            dn,
-            "condition",
-            "enhancer",
-            "dnsmos_ovrl",
-            "DNSMOS OVRL on target-speaker spans (1 to 5)",
-            chart_dir / "krisp_dnsmos_ovrl.png",
-            SCENARIO_LABELS,
-        )
+        if "dnsmos_ovrl" in dn:
+            charts.grouped_bars(
+                dn,
+                "condition",
+                "enhancer",
+                "dnsmos_ovrl",
+                "DNSMOS OVRL on target-speaker spans (1 to 5)",
+                chart_dir / "krisp_dnsmos_ovrl.png",
+                SCENARIO_LABELS,
+            )
         turns = agg.turn_summary(krisp, ["enhancer", "condition"])
         turns.to_csv(summary_dir / "krisp_turns.csv", index=False)
         charts.grouped_bars(
@@ -168,6 +170,8 @@ def section_krisp(ctx: ReportContext) -> list[str]:
             + "Every arm is scored with the same tools.",
             "",
         ]
+        if by.empty:
+            lines += ["Bystander word rate is unavailable for these recordings.", ""]
         for scen in [*cfg.krisp.scenarios, "all"]:
             parts = []
             for enh in [*cfg.enhancers]:
@@ -179,16 +183,18 @@ def section_krisp(ctx: ReportContext) -> list[str]:
                     b = by[(by.enhancer == enh) & (by.condition == scen)]
                     t = turns[(turns.enhancer == enh) & (turns.condition == scen)]
                     d = dn[(dn.enhancer == enh) & (dn.condition == scen)]
+                    details = []
                     if not b.empty:
-                        txt += f" (bystander words/min {_fmt(float(b.words_per_min.iloc[0]))}"
-                        if not t.empty:
-                            txt += (
-                                ", false barge-ins/min "
-                                f"{_fmt(float(t.false_barge_ins_per_min.iloc[0]), 2)}"
-                            )
-                        if not d.empty:
-                            txt += f", OVRL {_fmt(float(d.dnsmos_ovrl.iloc[0]), 2)}"
-                        txt += ")"
+                        details.append(
+                            f"bystander words/min {_fmt(float(b.words_per_min.iloc[0]))}"
+                        )
+                    if not t.empty:
+                        rate = float(t.false_barge_ins_per_min.iloc[0])
+                        details.append(f"false barge-ins/min {_fmt(rate, 2)}")
+                    if not d.empty and "dnsmos_ovrl" in d:
+                        details.append(f"OVRL {_fmt(float(d.dnsmos_ovrl.iloc[0]), 2)}")
+                    if details:
+                        txt += f" ({', '.join(details)})"
                 parts.append(txt)
             lines.append(
                 f"- WER, {SCENARIO_LABELS.get(scen, 'All scenarios')}: " + "; ".join(parts)

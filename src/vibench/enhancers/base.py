@@ -37,7 +37,8 @@ class Enhancer(Protocol):
 @runtime_checkable
 class RemoteEnhancer(Enhancer, Protocol):
     """An enhancer backed by a paid network service. Callers may run up to ``concurrency``
-    sessions in parallel and must not spend audio on warm-up runs."""
+    sessions in parallel and must not spend audio on warm-up runs. A replay has
+    ``general=False`` and only serves previously saved outputs."""
 
     concurrency: int
 

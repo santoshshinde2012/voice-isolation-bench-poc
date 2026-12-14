@@ -18,6 +18,7 @@ PLACEMENT_SHORT = {p.name: p.short for p in placement.all_placements()}
 STATUS_OK = "ok"
 STATUS_UNAVAILABLE = "unavailable"
 STATUS_FAILED = "failed"
+NO_METRICS = "No weighted metric was available for every eligible option."
 
 
 @dataclass(frozen=True)

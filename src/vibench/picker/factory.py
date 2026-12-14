@@ -8,13 +8,16 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from vibench.agent.vad import VADS
+from vibench.audio import AudioClip
 from vibench.config import BenchConfig
 from vibench.datasets.krisp_index import KrispLocalIndex
 from vibench.datasets.user_folder import UserFolderDataset
-from vibench.enhancers.base import ENHANCERS, Enhancer
+from vibench.enhancers.base import ENHANCERS, Enhancer, EnhancerUnavailableError
 from vibench.enhancers.cache import EnhancedAudioCache
 from vibench.enhancers.replay import CacheOnlyEnhancer
 from vibench.enhancers.resilient import ResilienceSettings, ResilientEnhancer
+from vibench.krisp_protocol import OFFLINE_ENV as OFFLINE_ENV
+from vibench.krisp_protocol import offline as offline
 from vibench.metrics.base import METRICS
 from vibench.metrics.text import WhisperEnglishNormalizer
 from vibench.picker.demo import DemoBuilder
@@ -25,8 +28,6 @@ from vibench.picker.telephony import G711Telephony
 from vibench.transcribe.base import TRANSCRIBERS
 
 log = logging.getLogger(__name__)
-
-OFFLINE_ENV = "VIBENCH_KRISP_OFFLINE"
 
 OPTION_LABELS = {
     "raw": "Raw (no isolation)",
@@ -43,16 +44,23 @@ def needs_key_reason(env_name: str) -> str:
     )
 
 
-def offline(env: Mapping[str, str]) -> bool:
-    """``VIBENCH_KRISP_OFFLINE=1``: reuse saved Krisp API outputs only, never call the API."""
-    return env.get(OFFLINE_ENV, "").strip().lower() in ("1", "true", "yes")
+class _RemoteMeasurement:
+    """Only primary output can be scored and cached under the paid option's name."""
 
+    general = True
+    concurrency = 1  # preserve remote treatment and serialize the stateful breaker
 
-def _krisp_api(cfg: BenchConfig, key: str, env: Mapping[str, str]) -> Enhancer:
-    if offline(env):
-        log.info("krisp api offline: saved outputs only", extra={"env": OFFLINE_ENV})
-        return CacheOnlyEnhancer("krisp_api", cfg.picker.cache_dir)
-    return ENHANCERS.create("krisp_api", cfg=cfg.picker.krisp_api, api_key=key)
+    def __init__(self, chain: ResilientEnhancer) -> None:
+        self._chain = chain
+        self.name = chain.tiers[0].name
+
+    def enhance(self, clip: AudioClip) -> AudioClip:
+        out = self._chain.enhance(clip)
+        if self._chain.last_tier != self.name:
+            raise EnhancerUnavailableError(
+                f"{self.name} unavailable. Excluded fallback audio from {self._chain.last_tier}."
+            )
+        return out
 
 
 def _resilient(cfg: BenchConfig, primary: Enhancer) -> Enhancer:
@@ -64,45 +72,46 @@ def _resilient(cfg: BenchConfig, primary: Enhancer) -> Enhancer:
     settings = ResilienceSettings(
         rc.timeout_ms, rc.failure_threshold, rc.reset_after_s, rc.timeout_rtf
     )
-    wrapped = ResilientEnhancer([primary, *fallbacks], settings)
-    wrapped.name = primary.name  # results stay under the option's own cache folder
-    return wrapped
+    return _RemoteMeasurement(ResilientEnhancer([primary, *fallbacks], settings))
+
+
+def _krisp_option(cfg: BenchConfig, env: Mapping[str, str]) -> OptionSpec:
+    """Explicit replay uses cached audio regardless of local credentials."""
+    pc = cfg.picker
+    api = pc.krisp_api
+    if offline(env):
+        log.info("krisp api offline: saved outputs only", extra={"env": OFFLINE_ENV})
+        return OptionSpec(
+            "krisp",
+            f"Krisp API cache ({api.model})",
+            CacheOnlyEnhancer("krisp_api", pc.cache_dir),
+            "krisp_api",
+        )
+    key = env.get(api.api_key_env, "").strip()
+    if key:
+        log.info("krisp api enabled", extra={"env": api.api_key_env})
+        primary = ENHANCERS.create("krisp_api", cfg=api, api_key=key)
+        return OptionSpec(
+            "krisp", f"Krisp API ({api.model})", _resilient(cfg, primary), "krisp_api"
+        )
+    return OptionSpec(
+        "krisp",
+        "Krisp VI 2.5 (published output)",
+        ENHANCERS.create("krisp_reference", model=pc.krisp_reference_model),
+        "krisp_reference",
+        unavailable_reason=needs_key_reason(api.api_key_env),
+    )
 
 
 def build_options(cfg: BenchConfig, env: Mapping[str, str]) -> list[OptionSpec]:
-    """Resolve configured option names to enhancers. 'krisp' picks the API or published files."""
-    pc = cfg.picker
+    """Resolve configured options to enhancers, including cached, live or published Krisp."""
     options: list[OptionSpec] = []
-    for name in pc.options:
-        if name != "krisp":
-            options.append(
-                OptionSpec(name, OPTION_LABELS.get(name, name), ENHANCERS.create(name), name)
-            )
-            continue
-        key = env.get(pc.krisp_api.api_key_env, "").strip()
-        if key:
-            cache_only = offline(env)
-            enhancer = _krisp_api(cfg, key, env)
-            options.append(
-                OptionSpec(
-                    "krisp",
-                    f"Krisp API cache ({pc.krisp_api.model})"
-                    if cache_only
-                    else f"Krisp API ({pc.krisp_api.model})",
-                    enhancer if cache_only else _resilient(cfg, enhancer),
-                    "krisp_api",
-                )
-            )
-            log.info("krisp api enabled", extra={"env": pc.krisp_api.api_key_env})
+    for name in cfg.picker.options:
+        if name == "krisp":
+            options.append(_krisp_option(cfg, env))
         else:
             options.append(
-                OptionSpec(
-                    "krisp",
-                    "Krisp VI 2.5 (published output)",
-                    ENHANCERS.create("krisp_reference", model=pc.krisp_reference_model),
-                    "krisp_reference",
-                    unavailable_reason=needs_key_reason(pc.krisp_api.api_key_env),
-                )
+                OptionSpec(name, OPTION_LABELS.get(name, name), ENHANCERS.create(name), name)
             )
     return options
 

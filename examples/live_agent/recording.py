@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 
 from vibench.calls.models import Utterance
 from vibench.calls.notes import Summarize, finalize_call
-from vibench.calls.repository import SQLiteCallStore
+from vibench.calls.repository import CallRecorder
 
 log = logging.getLogger(__name__)
 TranscriptSink = Callable[[str, str], Awaitable[None]]
@@ -18,7 +18,7 @@ _PARTIAL_CALL = "The call ended early. Any captured transcript was saved."
 
 
 async def store_call(
-    store: SQLiteCallStore, call_id: str, summarize: Summarize, run: Conversation
+    store: CallRecorder, call_id: str, summarize: Summarize, run: Conversation
 ) -> bool:
     """Own the saved record for one conversation and finish notes exactly once."""
     if not store.begin(call_id):

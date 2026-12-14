@@ -89,6 +89,14 @@ class BenchmarkRunner:
         probs = self.c.vad.probabilities(samples, self.sr)
         return probs_to_regions(probs, self.c.vad.frame_s, self.cfg.vad)
 
+    def _trial_enhancers(self, names: Sequence[str] | None = None) -> list[Enhancer]:
+        """Process arbitrary inputs or replay remote outputs, excluding published references."""
+        return [
+            e
+            for e in self.c.enhancers
+            if (names is None or e.name in names) and (e.general or isinstance(e, RemoteEnhancer))
+        ]
+
     def _real_subset(self, per_scenario: int) -> Iterator[Utterance]:
         """The first ``per_scenario`` labeled real recordings of each scenario."""
         for ds in self.c.datasets:
@@ -177,8 +185,7 @@ class BenchmarkRunner:
         """Score each placement (where the isolator sits) on real recordings. Raw audio is
         the baseline. Every stream comes from the cache, so this spends no API time."""
         sink = CsvSink(self.out / "results" / "order_test.csv", ("key", "enhancer", "order"))
-        wanted = set(self.cfg.order_test.enhancers)
-        enhancers = [e for e in self.c.enhancers if e.name in wanted and e.general]
+        enhancers = self._trial_enhancers(self.cfg.order_test.enhancers)
         placements = [get_placement(p) for p in self.cfg.order_test.placements]
         spans_tol = self.cfg.barge_in.boundary_tolerance_s
         for utt in self._real_subset(self.cfg.order_test.files_per_scenario):
@@ -191,7 +198,13 @@ class BenchmarkRunner:
                 keys = [{"key": utt.key, "enhancer": enh.name, "order": p.name} for p in placements]
                 if all(sink.done(k) for k in keys):
                     continue
-                enhanced, _ = self.cache.get(enh, clip)
+                try:
+                    enhanced, _ = self.cache.get(
+                        enh, clip, cache_only=isinstance(enh, RemoteEnhancer)
+                    )
+                except EnhancerUnavailableError:
+                    log.info("order test: not available, skipped", extra=keys[0])
+                    continue
                 enh_regions = self._regions(enhanced)
                 for p in placements:
                     stt_audio = p.stt_source(clip.samples, enhanced)
@@ -242,8 +255,7 @@ class BenchmarkRunner:
         spends API time."""
         sc = self.cfg.streaming_check
         sink = CsvSink(self.out / "results" / "streaming.csv", ("key", "enhancer", "mode"))
-        wanted = set(sc.enhancers)
-        enhancers = [e for e in self.c.enhancers if e.name in wanted and e.general]
+        enhancers = self._trial_enhancers(sc.enhancers)
         tol = self.cfg.barge_in.boundary_tolerance_s
         for utt in self._real_subset(sc.files_per_scenario):
             clip = self._clip(utt)
@@ -252,10 +264,13 @@ class BenchmarkRunner:
                     key = {"key": utt.key, "enhancer": enh.name, "mode": mode}
                     if sink.done(key):
                         continue
-                    if isinstance(variant, RemoteEnhancer) and not self.cache.has(variant, utt.key):
-                        log.info("streaming check: not cached, skipped", extra=key)
+                    try:
+                        out, rtf = self.cache.get(
+                            variant, clip, cache_only=isinstance(variant, RemoteEnhancer)
+                        )
+                    except EnhancerUnavailableError:
+                        log.info("streaming check: not available, skipped", extra=key)
                         continue
-                    out, rtf = self.cache.get(variant, clip)
                     tr = self.c.transcriber.transcribe(out, self.sr)
                     tm = simulate(self._regions(out), utt.segments, self.cfg.barge_in)
                     sink.write(
@@ -300,17 +315,20 @@ class BenchmarkRunner:
         sink = CsvSink(
             self.out / "results" / "near_silence.csv", ("input", "enhancer", "vad_filter")
         )
+        enhancers = self._trial_enhancers()
         for clip in self.near_silence_inputs():
-            for enh in self.c.enhancers:
-                if not enh.general:
-                    continue
+            for enh in enhancers:
                 keys = [
                     {"input": clip.key, "enhancer": enh.name, "vad_filter": vf}
                     for vf in (False, True)
                 ]
                 if all(sink.done(k) for k in keys):
                     continue  # never re-run (or re-pay for) a finished enhancer
-                out, _ = self.cache.get(enh, clip, f"near_silence/{clip.key}")
+                try:
+                    out, _ = self.cache.get(enh, clip, f"near_silence/{clip.key}")
+                except EnhancerUnavailableError:
+                    log.info("near silence: not available, skipped", extra=keys[0])
+                    continue
                 for key in keys:
                     if sink.done(key):
                         continue

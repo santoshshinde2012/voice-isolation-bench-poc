@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 import pandas as pd
@@ -66,6 +67,33 @@ def test_complete_files_drops_partially_run_files() -> None:
     )
     kept = s.complete_files(df, ["enhancer", "order"])
     assert set(kept["key"]) == {"work/1"}
+
+
+def test_report_keeps_turns_without_eligible_bystander_intervals(tmp_path: Path) -> None:
+    ctx = _ctx(tmp_path)
+    turns = (
+        "false_triggers",
+        "false_barge_ins",
+        "non_target_s",
+        "target_s",
+        "missed_target_s",
+        "turn_start_delay_s",
+    )
+    row = {
+        "key": "work/1",
+        "condition": "work",
+        "enhancer": "raw",
+        **{f"vad_{key}": TURN[key] for key in turns},
+        **{key: TURN[key] for key in ("ref_words", "substitutions", "deletions", "insertions")},
+    }
+    krisp = pd.DataFrame([row])
+    lines = s.section_krisp(replace(ctx, krisp=krisp, main=krisp))
+    report = "\n".join(lines)
+    assert "Bystander word rate is unavailable" in report
+    assert "false barge-ins/min 2.00" in report
+    assert "8.0%" in report
+    assert pd.read_csv(ctx.summary_dir / "krisp_bystander_words.csv").empty
+    assert not (ctx.chart_dir / "krisp_bystander_words.png").exists()
 
 
 def test_order_section_lists_split_and_baseline_and_draws_charts(tmp_path: Path) -> None:

@@ -1,6 +1,7 @@
 .tradeoffs {
   container-type: inline-size;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: .8rem;
   color: var(--color-ink, #17243a);
 }

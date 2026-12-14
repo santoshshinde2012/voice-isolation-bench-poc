@@ -13,6 +13,7 @@ from threading import Event
 import pytest
 from starlette.testclient import TestClient
 
+from vibench.app.web import uploads
 from vibench.app.web.catalog import catalog_from_config
 from vibench.app.web.http import create_app
 from vibench.app.web.models import Catalog, KrispSelection, PickCommand, RunDocument
@@ -432,6 +433,88 @@ def test_upload_rejects_duplicate_names_before_the_picker_runs(
     assert picker.files == []
 
 
+@pytest.mark.parametrize(
+    ("field", "value", "error"),
+    [
+        ("budget_ms", "unknown", "Latency limit"),
+        ("budget_ms", "NaN", "Latency limit"),
+        ("budget_ms", "-1", "Latency limit"),
+        ("monthly_hours", "1e999", "Monthly audio hours"),
+        ("monthly_hours", "-1", "Monthly audio hours"),
+        ("network", "unknown", "hosting network"),
+    ],
+)
+def test_invalid_form_values_cannot_launch_a_run(tmp_path, field, value, error):
+    picker = _Picker(present_run(_run(tmp_path), _links()))
+    client = _client(tmp_path, picker)
+    response = client.post(
+        "/api/runs", data={field: value}, files={"files": ("demo.wav", b"sample")}
+    )
+    assert response.status_code == 400
+    assert error.lower() in response.json()["error"].lower()
+    assert not picker.files
+
+
+@pytest.mark.parametrize("name", ["...wav", "unsupported.zip", "only-transcript.txt"])
+def test_unusable_uploads_do_not_reach_the_picker(tmp_path, name):
+    picker = _Picker(present_run(_run(tmp_path), _links()))
+    response = _client(tmp_path, picker).post("/api/runs", files={"files": (name, b"sample")})
+    assert response.status_code == 400
+    assert not picker.files
+
+
+def test_staging_caps_files_and_multipart_body_before_dispatch(tmp_path, monkeypatch):
+    picker = _Picker(present_run(_run(tmp_path), _links()))
+    client = _client(tmp_path, picker)
+    files = [("files", ("demo.wav", b"voice")), ("files", ("demo.txt", b"words"))]
+    monkeypatch.setattr(uploads, "MAX_UPLOAD_BYTES", 9)
+    assert client.post("/api/runs", files=files).status_code == 400
+    monkeypatch.setattr(uploads, "MAX_UPLOAD_BYTES", 10)
+    monkeypatch.setattr(uploads, "_MAX_FORM_BYTES", 100)
+    assert client.post("/api/runs", files=files).status_code == 400
+    assert not picker.files
+    monkeypatch.setattr(uploads, "_MAX_FORM_BYTES", 1024)
+    assert client.post("/api/runs", files=files).status_code == 200
+    assert picker.files == ["demo.wav", "demo.txt"]
+
+
+def test_upload_rejects_normalized_sidecar_collisions(tmp_path):
+    picker = _Picker(present_run(_run(tmp_path), _links()))
+    client = _client(tmp_path, picker)
+    response = client.post(
+        "/api/runs",
+        files=[
+            ("files", ("café.wav", b"voice")),
+            ("files", ("café.txt", b"one")),
+            ("files", ("Cafe\u0301.TXT", b"two")),
+        ],
+    )
+    assert response.status_code == 400
+    assert "More than one uploaded file" in response.json()["error"]
+    assert not picker.files
+
+
+def test_health_stays_available_while_reading_the_run_library(tmp_path, monkeypatch):
+    picker = _Picker(present_run(_run(tmp_path), _links()))
+    started, release = Event(), Event()
+
+    def blocking_scan(_store):
+        started.set()
+        assert release.wait(timeout=10)
+        return []
+
+    monkeypatch.setattr(StaticDemoStore, "list_summaries", blocking_scan)
+    with _client(tmp_path, picker) as client, ThreadPoolExecutor(max_workers=2) as requests:
+        listing = requests.submit(client.get, "/api/runs")
+        try:
+            assert started.wait(timeout=3)
+            assert requests.submit(client.get, "/api/health").result(timeout=3).status_code == 200
+            assert not listing.done()
+        finally:
+            release.set()
+        assert listing.result(timeout=3).json() == []
+
+
 def test_health_stays_available_while_a_benchmark_runs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -483,8 +566,10 @@ def test_krisp_catalog_checks_configuration_without_exposing_the_key() -> None:
     assert "test-key-never-exposed" not in catalog.model_dump_json()
     assert catalog_from_config(cfg, {}).krisp.status == "key_required"
     assert catalog_from_config(cfg, {**env, "VIBENCH_KRISP_OFFLINE": "1"}).krisp.status == "offline"
+    assert catalog_from_config(cfg, {"VIBENCH_KRISP_OFFLINE": "1"}).krisp.status == "offline"
     cfg.picker.options.remove("krisp")
     assert catalog_from_config(cfg, env).krisp.status == "disabled"
+    assert catalog_from_config(cfg, {"VIBENCH_KRISP_OFFLINE": "1"}).krisp.status == "disabled"
 
 
 def test_krisp_modes_are_validated_and_passed_to_the_picker(tmp_path: Path) -> None:

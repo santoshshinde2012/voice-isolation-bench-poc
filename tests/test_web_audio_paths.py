@@ -11,6 +11,7 @@ from starlette.testclient import TestClient
 
 from vibench.app.web.errors import RunNotFoundError
 from vibench.app.web.http import create_service_app
+from vibench.app.web.paths import demo_dir
 from vibench.app.web.repository import SavedRunStore
 from vibench.config import BenchConfig
 from vibench.picker.service import PickerService
@@ -18,6 +19,30 @@ from vibench.picker.service import PickerService
 
 def _unexpected_factory(*_args: object) -> NoReturn:
     raise AssertionError("Serving saved audio must not initialize scoring")
+
+
+def test_demo_links_work_before_building_the_frontend(tmp_path: Path) -> None:
+    cfg = BenchConfig()
+    cfg.picker.output_dir = tmp_path / "runs"
+    service = PickerService(cfg, _unexpected_factory, _unexpected_factory)
+    demo = demo_dir()
+    fixture = demo / "runs" / "enterprise-demo.json"
+    original = fixture.read_bytes()
+    static = json.loads(original)
+    with TestClient(create_service_app(service, dist=tmp_path / "absent")) as client:
+        live = client.get("/api/runs/enterprise-demo").json()
+
+        def assets(run):
+            return [
+                p for recording in run["listen"] for p in recording["players"] if p["url"]
+            ] + run["downloads"]
+
+        for player, bundled in zip(assets(live), assets(static), strict=True):
+            assert bundled["url"].startswith("/demo/")
+            response = client.get(player["url"])
+            assert response.status_code == 200
+            assert response.content == (demo / bundled["url"].removeprefix("/demo/")).read_bytes()
+    assert fixture.read_bytes() == original
 
 
 def _saved_audio(

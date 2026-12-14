@@ -172,7 +172,7 @@ class PickerEngine:
         telephony_on = request.telephony_check and self.c.channel is not None
         main_span = (0.0, 0.6 if telephony_on else 0.95)
         main = self._files._pass(utterances, notify, main_span, options, probe=True, stage="main")
-        summaries, ranking, _pseudo = self._rank(main, request, options)
+        summaries, ranking, pseudo = self._rank(main, request, options)
         telephony: TelephonyCheck | None = None
         tel_rows: list[FileMeasurement] = []
         if telephony_on:
@@ -203,21 +203,20 @@ class PickerEngine:
         recommendation = explain(
             ranking, main.inputs, request.scenario, unavailable=unavailable, advice=advice
         )
-        warn_codes = {a.code for a in advice if a.level == ADVICE_WARN}
         choice = ranking.best
-        vad_stream = (
-            choice.summary.option
-            if choice and get_placement(choice.summary.placement).vad_hears is Stream.ISOLATED
-            else "raw"
-        )
-        plan = plan_pipeline(
-            choice,
-            self.c.vad_cfg,
-            telephony=telephony,
-            sweep=sweeps.get(vad_stream),
-            onset_clipping="onset" in warn_codes,
-            digital_silence="silence" in warn_codes,
-        )
+        plan = None
+        if choice is not None:
+            warn_codes = {a.code for a in advice if a.level == ADVICE_WARN}
+            placement = get_placement(choice.summary.placement)
+            vad_stream = choice.summary.option if placement.vad_hears is Stream.ISOLATED else "raw"
+            plan = plan_pipeline(
+                choice,
+                self.c.vad_cfg,
+                telephony=telephony,
+                sweep=sweeps.get(vad_stream),
+                onset_clipping="onset" in warn_codes,
+                digital_silence="silence" in warn_codes,
+            )
         return PickRun(
             run_id=_new_run_id(),
             created=datetime.now(UTC).isoformat(timespec="seconds"),
@@ -238,7 +237,7 @@ class PickerEngine:
             enterprise=assess(
                 self.cfg.enterprise,
                 rtf_from_rows(main.rows),
-                quality_from_ranking(ranking),
+                {} if pseudo else quality_from_ranking(ranking),
                 requirements=request.compliance,
                 network=request.network or None,
                 peak_factor=self.cfg.cost.peak_factor,

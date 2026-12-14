@@ -1,6 +1,6 @@
 import type { Catalog, RunDocument, RunSummary } from "../domain/types";
-import type { BenchmarkDataSource } from "./BenchmarkDataSource";
-import { StaticDemoError } from "./errors";
+import type { SavedBenchmarks } from "./BenchmarkDataSource";
+import { toSummary } from "../domain/runSummary";
 
 async function readJson<T>(url: string): Promise<T> {
   const response = await fetch(url);
@@ -8,22 +8,10 @@ async function readJson<T>(url: string): Promise<T> {
   return (await response.json()) as T;
 }
 
-function summary(doc: RunDocument): RunSummary {
-  return {
-    id: doc.id,
-    headline: doc.headline,
-    scenario: doc.scenario,
-    created: doc.created,
-    recommendedLabel: doc.hero?.label ?? "",
-    recommendedPlacement: doc.hero?.placementLabel ?? "",
-    score: doc.hero?.score ?? null,
-    fileCount: doc.fileCount,
-  };
-}
-
 /** Static demo mode: pre-exported JSON, no Python process. */
-export class StaticJsonSource implements BenchmarkDataSource {
+export class StaticJsonSource implements SavedBenchmarks {
   readonly mode = "static" as const;
+  private readonly documents = new Map<string, Promise<RunDocument>>();
 
   catalog(): Promise<Catalog> {
     return readJson("/demo/catalog.json");
@@ -32,18 +20,17 @@ export class StaticJsonSource implements BenchmarkDataSource {
   async listRuns(): Promise<RunSummary[]> {
     const index = await readJson<{ ids: string[] }>("/demo/index.json");
     const docs = await Promise.all(index.ids.map((id) => this.getRun(id)));
-    return docs.map(summary);
+    return docs.map(toSummary);
   }
 
   getRun(id: string): Promise<RunDocument> {
-    return readJson(`/demo/runs/${encodeURIComponent(id)}.json`);
-  }
-
-  runUploads(): Promise<RunDocument> {
-    return Promise.reject(new StaticDemoError());
-  }
-
-  runPreset(): Promise<RunDocument> {
-    return Promise.reject(new StaticDemoError());
+    const saved = this.documents.get(id);
+    if (saved) return saved;
+    const request = readJson<RunDocument>(`/demo/runs/${encodeURIComponent(id)}.json`).catch((error) => {
+      this.documents.delete(id);
+      throw error;
+    });
+    this.documents.set(id, request);
+    return request;
   }
 }

@@ -12,6 +12,7 @@ they are not measurements. Turn-start delays reuse the placement test in outputs
 
 from __future__ import annotations
 
+import asyncio
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -22,7 +23,7 @@ from uuid import uuid4
 
 from vibench.calls.models import ActionItem, CallSummary, Speaker, Utterance
 from vibench.calls.notes import finalize_call
-from vibench.calls.repository import SQLiteCallStore
+from vibench.calls.repository import CallRecorder
 
 DemoRoute = Literal["raw", "isolated", "split"]
 DEMO_ROUTES: tuple[DemoRoute, ...] = ("raw", "isolated", "split")
@@ -133,8 +134,9 @@ SCRIPTS: dict[DemoRoute, tuple[DemoTurn, ...]] = {
 }
 
 
-def route_metrics(route: DemoRoute) -> RouteMetrics:
-    script = SCRIPTS[route]
+def route_metrics(route: DemoRoute, *, turns: int | None = None) -> RouteMetrics:
+    """Show the entire route for comparison, or only the turns saved before hang-up."""
+    script = SCRIPTS[route][:turns]
     return RouteMetrics(
         turns=len(script),
         false_barge_ins=sum(turn.false_barge_in for turn in script),
@@ -152,6 +154,10 @@ def _task(text: str) -> str:
     return text[:1].upper() + text[1:]
 
 
+def _count(n: int, event: str) -> str:
+    return f"{n} {event}" if n == 1 else f"{n} {event}s"
+
+
 def offline_summary(route: DemoRoute, transcript: Sequence[Utterance]) -> CallSummary:
     """Deterministic notes from the saved turns, with no model or network call.
 
@@ -167,14 +173,14 @@ def offline_summary(route: DemoRoute, transcript: Sequence[Utterance]) -> CallSu
             task = _task(match.group(1))
             if task not in tasks:
                 tasks.append(task)
-    metrics = route_metrics(route)
+    metrics = route_metrics(route, turns=len(transcript))
     request = caller[0] if caller else "No caller speech was captured."
     overview = f"Demo call on the {ROUTE_LABELS[route]} route. The caller said: {request}"
     notes = [f"Caller: {text}" for text in caller[1:]]
     notes.append(
-        f"Route check: {metrics.false_barge_ins} false barge-ins, "
-        f"{metrics.bystander_words} bystander words and {metrics.clipped_words} clipped "
-        "words in this call."
+        f"Route check: {_count(metrics.false_barge_ins, 'false barge-in')}, "
+        f"{_count(metrics.bystander_words, 'bystander word')} and "
+        f"{_count(metrics.clipped_words, 'clipped word')} in this call."
     )
     return CallSummary(
         overview=overview,
@@ -196,22 +202,25 @@ class _Session:
 class DemoCallService:
     """Write one scripted call through the real call store, one turn at a time."""
 
-    def __init__(self, store: SQLiteCallStore) -> None:
+    def __init__(self, store: CallRecorder) -> None:
         self.store = store
         self._sessions: dict[str, _Session] = {}
         self._lock = Lock()
         self._ready = False
 
     def start(self, route: DemoRoute) -> str:
-        if not self._ready:
-            self.store.initialize()
-            self._ready = True
         call_id = f"demo-{uuid4()}"
         with self._lock:
+            if not self._ready:
+                self.store.initialize()
+                self._ready = True
             if len(self._sessions) >= MAX_SESSIONS:
-                self._sessions.pop(next(iter(self._sessions)))
+                expired = next(iter(self._sessions))
+                self.store.interrupt(expired, "The demo session expired before it finished.")
+                del self._sessions[expired]
+            if not self.store.begin(call_id):
+                raise DemoCallError(call_id)
             self._sessions[call_id] = _Session(route)
-        self.store.begin(call_id)
         return call_id
 
     def append_turn(self, call_id: str, index: int) -> DemoTurn:
@@ -222,22 +231,27 @@ class DemoCallService:
             script = SCRIPTS[session.route]
             if index >= len(script):
                 raise DemoCallError(call_id)
+            # A hang-up or retry must see the same turn count as the saved transcript.
+            turn = script[index]
+            self.store.append(
+                call_id,
+                Utterance(speaker=turn.speaker, text=turn.text, timestamp=datetime.now(UTC)),
+            )
             session.next_turn += 1
-        turn = script[index]
-        self.store.append(
-            call_id,
-            Utterance(speaker=turn.speaker, text=turn.text, timestamp=datetime.now(UTC)),
-        )
         return turn
 
-    async def end(self, call_id: str) -> None:
+    def _take_session(self, call_id: str) -> _Session:
         with self._lock:
             session = self._sessions.pop(call_id, None)
         if session is None:
             raise DemoCallError(call_id)
-        route = session.route
+        return session
+
+    async def end(self, call_id: str) -> None:
+        # The mutex can be held by a writer on the worker thread.
+        session = await asyncio.to_thread(self._take_session, call_id)
 
         async def summarize(transcript: Sequence[Utterance]) -> CallSummary:
-            return offline_summary(route, transcript)
+            return offline_summary(session.route, transcript)
 
         await finalize_call(self.store, call_id, summarize)

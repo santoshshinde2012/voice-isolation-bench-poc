@@ -14,6 +14,7 @@ describe("benchmark uploads", () => {
   });
 
   it("checks audio presence, supported formats and the total upload size", () => {
+    expect(validateRecordings([file("empty.wav", 0)])).toMatch(/empty/);
     expect(validateRecordings([file("call.txt")])).toMatch(/at least one/);
     expect(validateRecordings([file("call.exe")])).toMatch(/WAV/);
     expect(validateRecordings([file("call.wav"), file("other.wav")], 1)).toMatch(/up to 1/);

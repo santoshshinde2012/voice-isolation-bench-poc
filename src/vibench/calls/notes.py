@@ -5,7 +5,7 @@ import logging
 from collections.abc import Awaitable, Callable, Sequence
 
 from vibench.calls.models import CallDetail, CallSummary, Utterance
-from vibench.calls.repository import SQLiteCallStore
+from vibench.calls.repository import NoteStore
 
 log = logging.getLogger(__name__)
 
@@ -13,7 +13,7 @@ Summarize = Callable[[Sequence[Utterance]], Awaitable[CallSummary]]
 
 
 async def finalize_call(
-    store: SQLiteCallStore, call_id: str, summarize: Summarize, failure_message: str | None = None
+    store: NoteStore, call_id: str, summarize: Summarize, failure_message: str | None = None
 ) -> None:
     """Keep the transcript usable if post-call extraction fails."""
     if not store.end(call_id, failure_message):

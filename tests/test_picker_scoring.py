@@ -102,7 +102,9 @@ def test_metric_missing_for_one_option_is_dropped_not_imputed() -> None:
 def test_pseudo_wer_is_not_scored() -> None:
     r = rank([cfg("a"), cfg("b", wer_pct=1.0)], ONLY_WER, None, score_wer=False)
     assert "wer" in r.dropped_metrics
-    assert all(x.score == pytest.approx(1.0) for x in r.ranked)
+    assert r.best is None
+    assert all(x.score is None and x.rank is None for x in r.ranked)
+    assert all("No weighted metric" in (x.excluded_reason or "") for x in r.ranked)
 
 
 def test_partial_options_are_excluded() -> None:

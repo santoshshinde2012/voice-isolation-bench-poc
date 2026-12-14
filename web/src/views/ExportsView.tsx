@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { describeArtifact, DownloadTile, ResultDownloads } from "../components/ResultDownloads";
+import { DEMO_ID } from "../domain/runSummary";
 import type { DownloadLink, RunDocument } from "../domain/types";
 
 const FILE_GROUPS = [
@@ -28,7 +29,7 @@ function DownloadAudio({ run }: { run: RunDocument }) {
           </label>
         )}
       </div>
-      {recordings.length === 1 && <p className="result-recording-name">{recording.file}</p>}
+      {recordings.length === 1 && <p className="result-recording-name">{recording.file}{run.id === DEMO_ID && " · Synthetic demo tones"}</p>}
       {recording ? (
         <ul className="result-downloads">
           {recording.players.flatMap((player) => player.url ? (

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36">
+  <title>Voice Isolation Bench</title>
+  <defs>
+    <linearGradient id="v" x1="2" y1="30" x2="31" y2="3" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#4338ca" />
+      <stop offset="1" stop-color="#7668f5" />
+    </linearGradient>
+  </defs>
+  <rect width="36" height="36" rx="10" fill="url(#v)" />
+  <path d="M8 16v4m5-9v14m5-18v22m5-16v10m5-8v6" stroke="#fff" stroke-width="2.45" stroke-linecap="round" />
+</svg>

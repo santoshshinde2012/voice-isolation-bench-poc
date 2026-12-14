@@ -29,7 +29,8 @@ export function VoiceStage({ state, title, description, children }: {
   );
 }
 
-export function BrowserVoiceCall({ mode, onActive, onFinished }: {
+export function BrowserVoiceCall({ mode, blocked, onActive, onFinished }: {
+  blocked: boolean;
   mode: LiveAgentMode;
   onActive: (active: boolean) => void;
   onFinished: (id: string) => void;
@@ -63,7 +64,7 @@ export function BrowserVoiceCall({ mode, onActive, onFinished }: {
   }
 
   async function start() {
-    if (attempt.current) return;
+    if (attempt.current || blocked) return;
     const current: Attempt = { controller: new AbortController(), ending: false };
     attempt.current = current;
     setError("");
@@ -118,9 +119,13 @@ export function BrowserVoiceCall({ mode, onActive, onFinished }: {
       void end(current);
       return;
     }
+    // The browser can leave a permission prompt open indefinitely. Detach this
+    // attempt immediately. The client will release any late microphone track.
+    attempt.current = null;
     current.controller.abort();
     if (audio.current) audio.current.srcObject = null;
-    setPhase("ending");
+    setPhase("idle");
+    onActive(false);
   }
 
   const state = phase === "active" ? callerSpeaking ? "caller" : speaking ? "speaking" : "listening" : phase;
@@ -133,10 +138,12 @@ export function BrowserVoiceCall({ mode, onActive, onFinished }: {
     listening: "Listening",
   }[state];
   const needsPlayback = audioBlocked && phase === "active";
+  const providers = mode === "raw" ? "OpenAI" : "OpenAI and Krisp";
+  const callNotice = `Live calls use paid ${providers} services. Your transcript and notes appear in Calls.`;
 
   return (
     <VoiceStage state={state} title={stateTitle}
-      description={phase === "idle" ? "Your transcript and notes appear in Calls after you hang up." : undefined}>
+      description={blocked ? "End the demo to start a microphone call." : phase === "idle" ? callNotice : undefined}>
       <audio ref={audio} autoPlay />
       <div className="voice-stage-action">
         {needsPlayback && (
@@ -145,7 +152,7 @@ export function BrowserVoiceCall({ mode, onActive, onFinished }: {
           }}>Play assistant audio</button>
         )}
         <button className={`bench-button${phase === "idle" ? " bench-primary" : phase === "active" ? " voice-stage-end" : ""}`}
-          type="button" onClick={phase === "idle" ? () => void start() : cancel} disabled={phase === "ending"}>
+          type="button" onClick={phase === "idle" ? () => void start() : cancel} disabled={blocked || phase === "ending"}>
           {phase === "idle" && <WorkspaceIcon name="audio" size={18} />}
           {phase === "idle" ? "Start call" : phase === "starting" ? "Cancel" : "End call"}
         </button>

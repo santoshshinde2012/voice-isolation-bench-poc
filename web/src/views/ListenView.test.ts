@@ -28,6 +28,9 @@ describe("listening comparison", () => {
     expect(html).toContain('download="call-01-krisp.wav"');
     expect(html).toContain("<summary>Other audio versions</summary>");
     expect(html).toContain('preload="none" src="/demo/alternate.wav"');
+    expect(html).toContain("synthetic tones");
+    expect(html).toContain("Keep the same position");
+    expect(html).toContain("Split path");
     expect(html).toContain("Bystander word ");
     expect(html).toContain("Dropped word ");
   });

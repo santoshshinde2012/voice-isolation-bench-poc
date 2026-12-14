@@ -13,7 +13,7 @@ const LATENCY: Column<LatencyDetail>[] = [
   { key: "compute", header: "Compute p95", width: "11%", align: "right", render: (row) => row.computeP95Ms || "—" },
   { key: "net", header: "Network p95", width: "11%", align: "right", render: (row) => row.networkP95Ms || "—" },
   { key: "share", header: "Share of budgets", width: "14%", render: (row) => row.share || "—" },
-  { key: "verdict", header: "Verdict", width: "12%", render: (row) => <StatusBadge status={row.verdict} /> },
+  { key: "verdict", header: "Verdict", width: "7.5rem", render: (row) => <StatusBadge status={row.verdict} /> },
 ];
 
 const CAPACITY: Column<CapacityRow>[] = [

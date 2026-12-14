@@ -12,6 +12,8 @@ from vibench.config import BenchConfig
 from vibench.datasets.base import DATASETS, Dataset
 from vibench.enhancers.base import ENHANCERS, Enhancer
 from vibench.enhancers.cache import EnhancedAudioCache
+from vibench.enhancers.replay import CacheOnlyEnhancer
+from vibench.krisp_protocol import OFFLINE_ENV, offline
 from vibench.metrics.base import METRICS, Metric
 from vibench.metrics.text import TextNormalizer, WhisperEnglishNormalizer
 from vibench.pipeline import Components
@@ -73,6 +75,9 @@ MetricKwargs = Callable[[BenchConfig, TextNormalizer], dict[str, object]]
 
 
 def _krisp_api(cfg: BenchConfig, environ: Mapping[str, str]) -> list[Enhancer]:
+    if offline(environ):
+        log.info("krisp api offline: saved outputs only", extra={"env": OFFLINE_ENV})
+        return [CacheOnlyEnhancer("krisp_api", cfg.paths.data_dir / "cache" / "enhanced")]
     api = cfg.picker.krisp_api
     key = environ.get(api.api_key_env, "").strip()
     if not key:
@@ -98,8 +103,7 @@ METRIC_KWARGS: dict[str, MetricKwargs] = {
 
 
 def build_enhancers(cfg: BenchConfig, env: Mapping[str, str] | None = None) -> list[Enhancer]:
-    """Build the configured enhancers. ``krisp_api`` is added only when its API key is set
-    (from the shell or ``.env``), so the benchmark still runs for anyone without a key."""
+    """Build the configured enhancers. Live Krisp requires a key and online mode."""
     environ = os.environ if env is None else env
     out: list[Enhancer] = []
     for name in cfg.enhancers:

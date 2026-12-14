@@ -149,6 +149,33 @@ def test_uploads_are_cleaned_up(tmp_path: Path) -> None:
     assert not any((tmp_path / "runs" / "_uploads").iterdir())
 
 
+def test_duplicates_cannot_overwrite_staged_recordings(tmp_path: Path) -> None:
+    svc, _ = _service(tmp_path)
+    paths = [write_folder(tmp_path / name, n=1) / "call_0.wav" for name in ("a", "b")]
+    with pytest.raises(InputError, match="More than one"):
+        svc.pick_uploads(paths, make_request(None))
+    assert not any((svc.runs_dir / "_uploads").iterdir())
+
+
+def test_interrupted_run_stays_out_of_library(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    svc, _ = _service(tmp_path)
+    folder = write_folder(tmp_path / "up", n=1)
+    original = Path.write_text
+
+    def interrupted(path: Path, data: str, *args, **kwargs):
+        if path.name.startswith("run.json"):
+            original(path, data[:10], *args, **kwargs)
+            raise OSError("simulated disk full")
+        return original(path, data, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "write_text", interrupted)
+    with pytest.raises(OSError, match="disk full"):
+        svc.pick_folder(folder, make_request(None))
+    assert svc.list_runs() == []
+
+
 def test_make_request_validates() -> None:
     r = make_request(0, "any", False, None)
     assert r.budget_ms is None and r.monthly_hours == 0.0
@@ -157,6 +184,39 @@ def test_make_request_validates() -> None:
         make_request(None, "moon")
     with pytest.raises(InputError):
         make_request(None, "any", False, -1)
+
+
+@pytest.mark.parametrize("value", [math.nan, math.inf, -math.inf])
+def test_nonfinite_inputs_are_rejected(value: float) -> None:
+    with pytest.raises(InputError, match="finite"):
+        make_request(value)
+    with pytest.raises(InputError, match="finite"):
+        make_request(None, monthly_hours=value)
+
+
+def test_invalid_network_rejected_before_scoring(tmp_path: Path) -> None:
+    svc, _ = _service(tmp_path)
+    with pytest.raises(InputError, match="unknown network profile"):
+        svc.pick_folder(tmp_path / "absent", make_request(None, network="invalid"))
+
+
+def test_no_shared_metric_keeps_measurements_without_a_recommendation(tmp_path: Path) -> None:
+    eng, _ = engine(tmp_path)
+    folder = write_folder(tmp_path / "in", n=1)
+    (folder / "call_0.txt").unlink()
+    (folder / "call_0.segments.json").unlink()
+    eng.cfg.weights.rtf = 0  # only real references and labels can qualify
+    run = eng.run(UserFolderDataset(folder), PickRequest(budget_ms=100, telephony_check=True))
+    assert run.measurements and run.plan is None and run.ranking.best is None
+    assert "No weighted metric" in run.recommendation.headline
+    assert "budget" not in run.recommendation.headline
+    assert all(item.code != "placement" for item in run.recommendation.advice)
+    assert run.telephony is not None and not run.telephony.bypass
+    assert run.enterprise is not None and run.enterprise.recommended is None
+    saved = write_run(run, tmp_path / "runs")
+    meta = json.loads((saved / "run.json").read_text())
+    assert meta["best"] is None and not meta["exports"]
+    assert not (saved / "pipeline.yaml").exists()
 
 
 def test_cmd_pick_prints_and_exports(tmp_path: Path) -> None:

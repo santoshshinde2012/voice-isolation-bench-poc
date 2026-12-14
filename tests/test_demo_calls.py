@@ -92,6 +92,27 @@ def test_raw_route_notes_carry_the_leaked_background_words(tmp_path):
     assert summary["notes"][-1].startswith("Route check: 2 false barge-ins, 6 bystander words")
 
 
+@pytest.mark.parametrize(
+    ("mode", "turns", "expected"),
+    [
+        ("raw", 2, "0 false barge-ins, 4 bystander words and 0 clipped words"),
+        ("isolated", 4, "0 false barge-ins, 0 bystander words and 1 clipped word in this call"),
+        ("split", 5, "0 false barge-ins, 0 bystander words and 0 clipped words"),
+    ],
+)
+def test_early_hang_up_counts_only_completed_turns(tmp_path, mode, turns, expected):
+    with TestClient(_app(tmp_path), **LOCAL) as client:
+        call_id = client.post("/api/demo-calls", json={"mode": mode}).json()["id"]
+        for index in range(turns):
+            assert client.post(f"/api/demo-calls/{call_id}/turns/{index}").status_code == 204
+        assert client.post(f"/api/demo-calls/{call_id}/end").status_code == 200
+        call = client.get(f"/api/calls/{call_id}").json()
+        assert len(call["transcript"]) == turns
+        assert expected in call["summary"]["notes"][-1]
+        assert call["summary"]["actions"] == []
+        assert expected in client.get(f"/api/calls/{call_id}/notes.md").text
+
+
 def test_demo_calls_reject_bad_input_and_remote_clients(tmp_path):
     app = _app(tmp_path)
     with TestClient(app, **LOCAL) as client:
@@ -113,10 +134,29 @@ def test_demo_calls_reject_bad_input_and_remote_clients(tmp_path):
 def test_demo_service_bounds_sessions_and_ignores_turns_after_the_end(tmp_path):
     service = DemoCallService(SQLiteCallStore(tmp_path / "calls.db"))
     first = service.start("raw")
+    turn = service.append_turn(first, 0)
     for _ in range(16):
         service.start("split")
     with pytest.raises(DemoCallError):
-        service.append_turn(first, 0)
+        service.append_turn(first, 1)
+    expired = service.store.get(first)
+    assert expired and expired.status == "failed" and expired.ended_at and expired.failure_message
+    assert [item.text for item in expired.transcript] == [turn.text]
+
+
+def test_demo_turn_can_be_retried_after_a_write_failure(tmp_path, monkeypatch):
+    service = DemoCallService(SQLiteCallStore(tmp_path / "calls.db"))
+    call_id = service.start("raw")
+
+    def fail(*_args):
+        raise OSError("unavailable storage")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(service.store, "append", fail)
+        with pytest.raises(OSError):
+            service.append_turn(call_id, 0)
+    assert service.append_turn(call_id, 0) == SCRIPTS["raw"][0]
+    assert len(service.store.get(call_id).transcript) == 1
 
 
 def test_offline_summary_handles_a_call_with_no_caller_speech():

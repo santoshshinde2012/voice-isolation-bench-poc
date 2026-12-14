@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import json
 import logging
+import math
 import shutil
 import threading
 import uuid
@@ -56,6 +57,10 @@ def make_request(
     """Validate user input into a :class:`PickRequest` (0 or less means 'not set')."""
     if scenario not in SCENARIOS:
         raise InputError(f"scenario must be one of {SCENARIOS}")
+    if budget_ms is not None and not math.isfinite(budget_ms):
+        raise InputError("latency budget must be finite")
+    if monthly_hours is not None and not math.isfinite(monthly_hours):
+        raise InputError("monthly hours must be finite")
     if monthly_hours is not None and monthly_hours < 0:
         raise InputError("monthly hours cannot be negative")
     unknown = sorted(set(compliance) - set(REQUIREMENTS))
@@ -162,6 +167,11 @@ class PickerService:
         transcripts: Mapping[str, str] | None = None,
         progress: Progress | None = None,
     ) -> SavedRun:
+        profiles = self.cfg.picker.enterprise.networks
+        if request.network and request.network not in profiles:
+            raise InputError(
+                f"unknown network profile {request.network!r}; known: {sorted(profiles)}"
+            )
         dataset = self._dataset_factory(input_dir, transcripts or {})
         dataset.prepare()  # validate the input before loading any model
         with self._lock:  # one run at a time; models are not shared across threads
@@ -185,7 +195,10 @@ class PickerService:
         staging.mkdir(parents=True)
         try:
             for f in files:  # sidecars (.txt, .segments.json, .labels.txt) travel with audio
-                shutil.copy2(f, staging / Path(f).name)
+                dest = staging / Path(f).name
+                if dest.exists():
+                    raise InputError(f"More than one uploaded file is named {dest.name!r}.")
+                shutil.copy2(f, dest)
             return self.pick_folder(staging, request, transcripts=transcripts, progress=progress)
         finally:
             shutil.rmtree(staging, ignore_errors=True)

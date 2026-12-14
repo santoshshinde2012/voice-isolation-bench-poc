@@ -7,18 +7,15 @@ from __future__ import annotations
 
 import logging
 import os
-import tempfile
 from asyncio import Lock
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
-from unicodedata import normalize
 from urllib.parse import quote
 from uuid import UUID
 
 from starlette.applications import Starlette
 from starlette.concurrency import run_in_threadpool
-from starlette.datastructures import UploadFile
 from starlette.exceptions import HTTPException
 from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse, Response
@@ -27,11 +24,12 @@ from starlette.staticfiles import StaticFiles
 from starlette.types import ExceptionHandler
 
 from vibench.app.web.catalog import catalog_from_config
-from vibench.app.web.errors import RunNotFoundError
-from vibench.app.web.models import APIModel, Catalog, KrispSelection, PickCommand
+from vibench.app.web.errors import RunNotFoundError, UnreadableRunError
+from vibench.app.web.models import APIModel, Catalog
 from vibench.app.web.paths import demo_dir, dist_dir
 from vibench.app.web.picker_adapter import PickerPort, ServicePicker
 from vibench.app.web.repository import CompositeRunStore, RunStore, SavedRunStore, StaticDemoStore
+from vibench.app.web.uploads import krisp_selection, staged_uploads
 from vibench.calls.demo import (
     DEMO_ROUTES,
     ROUTE_LABELS,
@@ -43,7 +41,7 @@ from vibench.calls.demo import (
 from vibench.calls.models import CallDetail
 from vibench.calls.notes import render_notes
 from vibench.calls.repository import CallReader, SQLiteCallStore, call_database_path
-from vibench.datasets.user_folder import AUDIO_SUFFIXES, InputError
+from vibench.datasets.user_folder import InputError
 from vibench.live_agent import (
     AGENT_PORTS,
     SIGNAL_LIMIT,
@@ -57,7 +55,6 @@ from vibench.picker.service import PickerService
 
 log = logging.getLogger(__name__)
 
-MAX_UPLOAD_BYTES = 40 * 1024 * 1024
 _LOOPBACK = {"localhost", "127.0.0.1", "::1"}
 
 
@@ -67,10 +64,6 @@ def _dump(model: APIModel) -> JSONResponse:
 
 def _error(status: int, message: str) -> JSONResponse:
     return JSONResponse({"error": message}, status_code=status)
-
-
-def _form_bool(value: object) -> bool:
-    return str(value or "").lower() in {"1", "true", "yes", "on"}
 
 
 def _is_local(request: Request) -> bool:
@@ -283,15 +276,16 @@ def create_app(
     async def get_catalog(_: Request) -> JSONResponse:
         return _dump(catalog)
 
-    async def list_runs(_: Request) -> JSONResponse:
+    # Starlette runs synchronous endpoints in a worker thread for disk I/O.
+    def list_runs(_: Request) -> JSONResponse:
         rows = [item.model_dump(by_alias=True, mode="json") for item in store.list_summaries()]
         return JSONResponse(rows)
 
-    async def get_run(request: Request) -> JSONResponse:
+    def get_run(request: Request) -> JSONResponse:
         document = store.get(str(request.path_params["run_id"]))
         return _dump(document)
 
-    async def audio(request: Request) -> FileResponse:
+    def audio(request: Request) -> FileResponse:
         path = store.audio_path(
             str(request.path_params["run_id"]),
             str(request.path_params["stem"]),
@@ -299,37 +293,16 @@ def create_app(
         )
         return FileResponse(path, media_type="audio/wav")
 
-    async def download(request: Request) -> FileResponse:
+    def download(request: Request) -> FileResponse:
         path = store.download_path(
             str(request.path_params["run_id"]),
             str(request.path_params["name"]),
         )
         return FileResponse(path, filename=path.name)
 
-    def krisp_selection(value: object) -> KrispSelection:
-        mode = str(value or "auto")
-        if mode == "live":
-            if catalog.krisp.status != "ready":
-                raise InputError(
-                    "Live Krisp is unavailable. Check the server setup or continue without it."
-                )
-            return "live"
-        if mode == "off":
-            return "off"
-        if mode in ("published", "cached"):
-            required_status = "key_required" if mode == "published" else "offline"
-            if catalog.krisp.status != required_status:
-                raise InputError(
-                    "Krisp availability changed. Reload the workspace and choose again."
-                )
-            return "auto"
-        if mode == "auto":
-            return "auto"
-        raise InputError("Choose auto, live, published, cached, or off for Krisp.")
-
     async def preset(request: Request) -> JSONResponse:
         _reject_cross_site(request, "Start benchmarks from the local workspace.")
-        mode = krisp_selection(request.query_params.get("krisp"))
+        mode = krisp_selection(request.query_params.get("krisp"), catalog)
         async with picker_lock:
             document = await run_in_threadpool(
                 picker.run_preset, str(request.path_params["name"]), mode
@@ -338,61 +311,15 @@ def create_app(
 
     async def create_run(request: Request) -> JSONResponse:
         _reject_cross_site(request, "Start benchmarks from the local workspace.")
-        with tempfile.TemporaryDirectory(
-            prefix="vibench-upload-", ignore_cleanup_errors=True
-        ) as staging:
-            paths: list[Path] = []
-            recording_stems: set[str] = set()
-            async with request.form() as form:
-                uploads = [item for item in form.getlist("files") if isinstance(item, UploadFile)]
-                if not uploads:
-                    return _error(400, "Upload at least one recording, or pick a sample.")
-                if sum(upload.size or 0 for upload in uploads) > MAX_UPLOAD_BYTES:
-                    return _error(400, "Upload is larger than 40 MB.")
-                command = PickCommand(
-                    budget_ms=_optional_float(form.get("budget_ms")),
-                    scenario=str(form.get("scenario") or "any"),
-                    telephony=_form_bool(form.get("telephony")),
-                    monthly_hours=_optional_float(form.get("monthly_hours")),
-                    compliance=[str(item) for item in form.getlist("compliance")],
-                    network=str(form.get("network") or ""),
-                    transcripts=str(form.get("transcripts") or ""),
-                    krisp=krisp_selection(form.get("krisp")),
-                )
-                for upload in uploads:
-                    name = Path(upload.filename or "audio.wav").name
-                    if not name or name in {".", ".."}:
-                        return _error(400, "Upload file names must be plain file names.")
-                    dest = Path(staging) / name
-                    payload = await upload.read()
-                    try:
-                        with dest.open("xb") as handle:
-                            handle.write(payload)
-                    except FileExistsError:
-                        return _error(400, f"More than one uploaded file is named {name!r}.")
-                    if dest.suffix.lower() in AUDIO_SUFFIXES:
-                        # Saved playback and transcript comparisons use the stem as the file ID.
-                        stem = normalize("NFC", dest.stem).casefold()
-                        if stem in recording_stems:
-                            return _error(
-                                400, "Give each recording a unique name before its extension."
-                            )
-                        recording_stems.add(stem)
-                    paths.append(dest)
-                if (
-                    catalog.max_recordings is not None
-                    and len(recording_stems) > catalog.max_recordings
-                ):
-                    return _error(
-                        400, f"Use at most {catalog.max_recordings} recordings per benchmark."
-                    )
-            async with picker_lock:
-                document = await run_in_threadpool(picker.run_uploads, paths, command)
+        async with staged_uploads(request, catalog) as (paths, command), picker_lock:
+            document = await run_in_threadpool(picker.run_uploads, paths, command)
         return _dump(document)
 
     async def on_error(_: Request, exc: Exception) -> Response:
         if isinstance(exc, RunNotFoundError):
             return _error(404, f"No saved run named {exc.run_id!r}.")
+        if isinstance(exc, UnreadableRunError):
+            return _error(422, "This saved run is incomplete or unreadable. Open another run.")
         if isinstance(exc, InputError):
             return _error(400, str(exc))
         if isinstance(exc, HTTPException):
@@ -433,19 +360,11 @@ def create_app(
     handlers: dict[Any, ExceptionHandler] = {
         Exception: cast(ExceptionHandler, on_error),
         RunNotFoundError: cast(ExceptionHandler, on_error),
+        UnreadableRunError: cast(ExceptionHandler, on_error),
         InputError: cast(ExceptionHandler, on_error),
         HTTPException: cast(ExceptionHandler, on_error),
     }
     return Starlette(routes=routes, exception_handlers=handlers)
-
-
-def _optional_float(value: object) -> float | None:
-    if value is None or value == "":
-        return None
-    try:
-        return float(str(value))
-    except (TypeError, ValueError):
-        return None
 
 
 def create_service_app(

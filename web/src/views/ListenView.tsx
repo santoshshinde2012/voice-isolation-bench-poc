@@ -1,58 +1,13 @@
 import { useRef, useState } from "react";
-import { WorkspaceIcon } from "../components/WorkspaceIcon";
-import type { PlayerView, RunDocument } from "../domain/types";
+import { DEMO_ID } from "../domain/runSummary";
+import type { RunDocument } from "../domain/types";
+import { RecordingPlayer } from "../widgets/RecordingPlayer";
+import { TranscriptComparison } from "../widgets/TranscriptComparison";
 import "./listen-view.css";
-
-const TOKEN: Record<string, string> = {
-  ok: "tok tok-ok",
-  missing: "tok tok-missing",
-  wrong: "tok tok-wrong",
-  extra: "tok tok-extra",
-  bystander: "tok tok-bystander",
-  hallucination: "tok tok-hallucination",
-};
-
-const TOKEN_DESCRIPTION: Record<string, string> = {
-  missing: "Dropped word",
-  wrong: "Wrong word",
-  extra: "Extra word",
-  bystander: "Bystander word",
-  hallucination: "Word in silence",
-};
-
-function RecordingPlayer({ player, stem, onPlay, preload = "metadata" }: {
-  player: PlayerView;
-  stem: string;
-  onPlay: (audio: HTMLAudioElement) => void;
-  preload?: "metadata" | "none";
-}) {
-  const [error, setError] = useState(false);
-  const title = player.role === "raw" ? "Original audio" : player.label.replace(/ \(recommended\)$/i, "");
-  return (
-    <section className="bench-panel listen-player" data-role={player.role} data-recommended={player.recommended}>
-      <div className="listen-player-heading">
-        <div className="listen-player-icon"><WorkspaceIcon name="audio" size={19} /></div>
-        <h4>{title}</h4>
-        {player.recommended && <span className="listen-player-recommendation">Recommended</span>}
-      </div>
-      {player.url && !error
-        ? <audio aria-label={`${title} player`} controls preload={preload} src={player.url}
-            onError={() => setError(true)} onPlay={(event) => onPlay(event.currentTarget)} />
-        : <p className="listen-audio-message" role={error ? "status" : undefined}>
-          {error ? "Playback failed. Try downloading the file." : "Audio unavailable."}
-        </p>}
-      {player.url && (
-        <a className="listen-download" href={player.url} download={`${stem}-${player.option}.wav`}
-          aria-label={`Download ${title} as WAV`}>
-          <WorkspaceIcon name="download" size={17} /> Download WAV
-        </a>
-      )}
-    </section>
-  );
-}
 
 export function ListenView({ run }: { run: RunDocument }) {
   const [index, setIndex] = useState(0);
+  const [sync, setSync] = useState(false);
   const players = useRef<HTMLDivElement>(null);
   const file = run.listen[index];
   if (!file) {
@@ -69,7 +24,11 @@ export function ListenView({ run }: { run: RunDocument }) {
     : [];
 
   function pauseOtherPlayers(playing: HTMLAudioElement) {
-    players.current?.querySelectorAll("audio").forEach((audio) => { if (audio !== playing) audio.pause(); });
+    players.current?.querySelectorAll("audio").forEach((audio) => {
+      if (audio === playing || audio.paused) return;
+      if (sync && (!Number.isFinite(playing.duration) || audio.currentTime < playing.duration)) playing.currentTime = audio.currentTime;
+      audio.pause();
+    });
   }
 
   return (
@@ -88,8 +47,17 @@ export function ListenView({ run }: { run: RunDocument }) {
           </label>
         )}
       </header>
+      {run.id === DEMO_ID && (
+        <p className="listen-sample-note">The demo uses synthetic tones. The sample transcripts illustrate speech errors separately.</p>
+      )}
       {file.players.length > 0 ? (
         <div className="listen-player-stack" ref={players} key={file.stem}>
+          {file.players.filter((player) => player.url).length > 1 && (
+            <label className="listen-sync">
+              <input type="checkbox" checked={sync} onChange={(event) => setSync(event.target.checked)} />
+              Keep the same position when switching during playback
+            </label>
+          )}
           <div className="listen-grid">
             {comparisonPlayers.map((player) => <RecordingPlayer key={player.option} player={player} stem={file.stem} onPlay={pauseOtherPlayers} />)}
           </div>
@@ -105,35 +73,7 @@ export function ListenView({ run }: { run: RunDocument }) {
           )}
         </div>
       ) : <p className="bench-panel text-body">No saved audio for this recording.</p>}
-      <section className="bench-panel listen-transcripts">
-        <h3>Transcript comparison</h3>
-        {file.diffs.length === 0
-          ? <p className="text-body mt-1">No transcript comparison for this recording.</p>
-          : <>
-            <div className="listen-legend" aria-label="Transcript annotations" role="group">
-              <span className="tok tok-missing">Dropped</span>
-              <span className="tok tok-wrong">Wrong or extra</span>
-              <span className="tok tok-bystander">Bystander</span>
-              <span className="tok tok-hallucination">Words in silence</span>
-            </div>
-            <div className="listen-grid">
-              {file.diffs.map((diff) => (
-                <article key={diff.configId} className="listen-transcript">
-                  <h4>{diff.label}</h4>
-                  <p className="listen-transcript-tally">{diff.summary}</p>
-                  <p className="listen-transcript-text">
-                    {diff.tokens.map((token, position) => (
-                      <span key={position} className={TOKEN[token.tag] ?? "tok tok-ok"}>
-                        {TOKEN_DESCRIPTION[token.tag] && <span className="sr-only">{TOKEN_DESCRIPTION[token.tag]}{" "}</span>}
-                        {token.text}{" "}
-                      </span>
-                    ))}
-                  </p>
-                </article>
-              ))}
-            </div>
-          </>}
-      </section>
+      <TranscriptComparison diffs={file.diffs} points={run.points} />
     </div>
   );
 }

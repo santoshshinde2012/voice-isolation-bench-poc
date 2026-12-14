@@ -1,5 +1,5 @@
 import type { KrispMode, Catalog, RunDocument, RunRequest, RunSummary } from "../domain/types";
-import type { BenchmarkDataSource } from "./BenchmarkDataSource";
+import type { LocalBenchmarks } from "./BenchmarkDataSource";
 import { ApiError } from "./errors";
 
 async function readJson<T>(url: string, init?: RequestInit): Promise<T> {
@@ -18,7 +18,7 @@ async function readJson<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 /** Live mode: the Python JSON API on the same origin. */
-export class LiveApiSource implements BenchmarkDataSource {
+export class LiveApiSource implements LocalBenchmarks {
   readonly mode = "live" as const;
 
   catalog(): Promise<Catalog> {

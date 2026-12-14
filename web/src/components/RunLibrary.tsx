@@ -1,25 +1,15 @@
-import type { MouseEvent } from "react";
-import type { NamedChoice, RunSummary } from "../domain/types";
-import { workspaceHref } from "../domain/workspaceRoute";
+import { useMemo, useState } from "react";
+import { environmentLabel, filterEntries, libraryEntries } from "../domain/runSummary";
+import type { NamedChoice, RunDocument, RunSummary } from "../domain/types";
+import { FeaturedRun } from "../widgets/FeaturedRun";
+import { MetricGrid } from "../widgets/MetricGrid";
+import { Ranking } from "../widgets/Ranking";
+import { RunRow } from "../widgets/RunRow";
 import { WorkspaceIcon } from "./WorkspaceIcon";
 import "./run-library.css";
 
-const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "medium" });
-
-function createdLabel(value: string) {
-  if (!value) return "";
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : dateFormat.format(date);
-}
-
-function environmentLabel(id: string, names: ReadonlyMap<string, string>) {
-  if (id === "any") return "General";
-  const label = names.get(id) ?? id.replaceAll("_", " ");
-  return label.charAt(0).toUpperCase() + label.slice(1);
-}
-
 export function RunLibrary({
-  runs, scenarios, search, scenario, onSearch, onScenario, onOpen,
+  runs, scenarios, search, scenario, onSearch, onScenario, onOpen, featured,
 }: {
   runs: RunSummary[];
   scenarios: NamedChoice[];
@@ -28,90 +18,76 @@ export function RunLibrary({
   onSearch: (query: string) => void;
   onScenario: (scenario: string) => void;
   onOpen: (id: string, view?: string) => void;
+  featured?: RunDocument | null;
 }) {
-  const names = new Map(scenarios.map((item) => [item.id, item.label]));
-  const environments = [...new Set([...runs.map((run) => run.scenario), ...(scenario ? [scenario] : [])])]
+  const [oldestFirst, setOldestFirst] = useState(false);
+  const entries = useMemo(() => libraryEntries(runs, scenarios), [runs, scenarios]);
+  const environments = [...new Set([...runs.map((run) => run.scenario), scenario])]
     .filter(Boolean)
-    .map((id) => ({ id, label: environmentLabel(id, names) }))
+    .map((id) => ({ id, label: environmentLabel(id, scenarios) }))
     .sort((first, second) => first.label.localeCompare(second.label));
-  const queries = search.toLowerCase().trim().split(/\s+/).filter(Boolean);
-  const hasFilters = Boolean(queries.length || scenario);
-  const shown = runs.map((run) => {
-    const demo = run.id === "enterprise-demo";
-    const environment = environmentLabel(run.scenario, names);
-    const title = demo ? "Krisp voice isolation demo"
-      : run.scenario === "any" ? "General benchmark" : environment || "Benchmark";
-    const date = createdLabel(run.created);
-    const recordings = `${run.fileCount} ${run.fileCount === 1 ? "recording" : "recordings"}`;
-    const searchText = [title, environment, names.get(run.scenario), recordings, run.id, run.headline, run.recommendedLabel,
-      run.recommendedPlacement, run.created, date, demo ? "sample" : ""].join(" ").toLowerCase();
-    return { run, demo, title, date, recordings, searchText };
-  }).filter(({ run, searchText }) => (
-    (!scenario || run.scenario === scenario) && queries.every((query) => searchText.includes(query))
-  ));
-
-  function follow(event: MouseEvent<HTMLAnchorElement>, id: string, view: string) {
-    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    event.preventDefault();
-    onOpen(id, view);
-  }
+  const hasFilters = Boolean(search.trim() || scenario);
+  const shown = filterEntries(entries, search, scenario, oldestFirst);
+  const latest = entries[0];
+  const sample = entries.length === 1 && latest.demo && featured && !hasFilters ? featured : null;
+  const openFeatured = (view: string) => onOpen(latest.run.id, view);
 
   return (
-    <section className="run-library" aria-label="Saved benchmarks">
-      {runs.length > 0 && (
+    <div className="run-library">
+      {latest && <FeaturedRun entry={latest} onNavigate={openFeatured}
+        hasAudio={Boolean(featured?.listen.some((file) => file.players.some((player) => player.url)))} />}
+      {sample ? <>
+        <MetricGrid run={sample} onNavigate={openFeatured} />
+        <Ranking run={sample} onNavigate={openFeatured} />
+      </> : <section aria-labelledby="saved-title" className="saved-library">
         <div className="run-library-controls">
-          <label className="run-library-search">
-            <WorkspaceIcon name="search" size={17} />
-            <span className="sr-only">Search saved benchmarks</span>
-            <input type="search" value={search} onChange={(event) => onSearch(event.target.value)}
-              placeholder="Search saved benchmarks" />
-          </label>
-          {(environments.length > 1 || scenario) && (
-            <label className="run-library-environment">
-              <span className="sr-only">Filter by call environment</span>
-              <select value={scenario} onChange={(event) => onScenario(event.target.value)}>
-                <option value="">All environments</option>
-                {environments.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
-              </select>
+          <h3 id="saved-title">Saved benchmarks <span>{runs.length}</span></h3>
+          {runs.length > 0 && <>
+            <label className="run-library-search">
+              <WorkspaceIcon name="search" size={17} />
+              <span className="sr-only">Search saved benchmarks</span>
+              <input type="search" value={search} onChange={(event) => onSearch(event.target.value)}
+                placeholder="Search runs" />
             </label>
-          )}
+            {(environments.length > 1 || scenario) && (
+              <label className="run-library-environment">
+                <WorkspaceIcon name="filter" size={16} />
+                <span className="sr-only">Filter by call environment</span>
+                <select value={scenario} onChange={(event) => onScenario(event.target.value)}>
+                  <option value="">All environments</option>
+                  {environments.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+                </select>
+                <WorkspaceIcon name="down" size={15} />
+              </label>
+            )}
+          </>}
         </div>
-      )}
-      {hasFilters && <p className="run-library-count" role="status">{shown.length} of {runs.length} benchmarks</p>}
-      {shown.length > 0 ? (
-        <ul className="run-library-list">
-          {shown.map(({ run, demo, title, date, recordings }) => (
-            <li className="run-library-row" key={run.id}>
-              <a className="run-library-open" href={workspaceHref({ screen: "results", runId: run.id, view: "overview" })}
-                onClick={(event) => follow(event, run.id, "overview")}>
-                <span className="run-library-icon"><WorkspaceIcon name="audio" size={18} /></span>
-                <div className="run-library-item">
-                  <h3>{title}</h3>
-                  <p>
-                    <span>{recordings}</span>
-                    {!demo && run.recommendedLabel && (
-                      <span><span className="sr-only">Recommended </span>{run.recommendedLabel}</span>
-                    )}
-                  </p>
-                </div>
-                {date && <time dateTime={run.created}>{date}</time>}
-              </a>
-              <a className="run-library-download" href={workspaceHref({ screen: "results", runId: run.id, view: "downloads" })}
-                aria-label={`Downloads for ${title}${date ? `, ${date}` : ""}`} title="Downloads"
-                onClick={(event) => follow(event, run.id, "downloads")}>
-                <WorkspaceIcon name="download" size={17} /> <span>Downloads</span>
-              </a>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <div className="run-library-empty">
-          <h3>{runs.length ? "No matching benchmarks" : "No saved benchmarks"}</h3>
-          {runs.length > 0
-            ? <button type="button" className="bench-button" onClick={() => { onSearch(""); onScenario(""); }}>Clear filters</button>
-            : <p>Completed benchmarks will appear here.</p>}
-        </div>
-      )}
-    </section>
+        {hasFilters && <p className="run-library-count" role="status">{shown.length} of {runs.length} benchmarks</p>}
+        {shown.length > 0 ? (
+          <div className="run-library-list">
+            <div className="run-library-columns">
+              <span>Benchmark</span><span>Recommendation</span><span>Placement</span>
+              <button type="button" aria-label={oldestFirst ? "Sort newest first" : "Sort oldest first"}
+                data-ascending={oldestFirst} onClick={() => setOldestFirst(!oldestFirst)}>
+                Created <WorkspaceIcon name="sort" size={14} />
+              </button>
+            </div>
+            <ul>
+              {shown.map((entry) => (
+                <RunRow key={entry.run.id} entry={entry} onNavigate={(view) => onOpen(entry.run.id, view)} />
+              ))}
+            </ul>
+          </div>
+        ) : (
+          <div className="run-library-empty">
+            <WorkspaceIcon name={runs.length ? "search" : "library"} size={25} />
+            <h3>{runs.length ? "No matching benchmarks" : "No saved benchmarks"}</h3>
+            {runs.length > 0
+              ? <button type="button" className="bench-button" onClick={() => { onSearch(""); onScenario(""); }}>Clear filters</button>
+              : <p>Completed benchmarks will appear here.</p>}
+          </div>
+        )}
+      </section>}
+    </div>
   );
 }
